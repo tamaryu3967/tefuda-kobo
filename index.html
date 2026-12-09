@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f0e4">
+  <title>手札工房</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/three.js" defer></script>
+  <script src="vendor/peerjs.js" defer></script>
+  <script src="hand-pose.js" defer></script>
+  <script src="rules.js" defer></script>
+  <script src="hand-model.js" defer></script>
+  <script src="hand-editor.js" defer></script>
+  <script src="online.js" defer></script>
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div>
+          <h1>手札工房</h1>
+          <p>自分だけの手をつくって、じゃんけん。</p>
+        </div>
+      </div>
+      <div class="mode" role="group" aria-label="対戦モード">
+        <button type="button" data-mode="cpu" aria-pressed="true">CPU対戦</button>
+        <button type="button" data-mode="local" aria-pressed="false">2人対戦</button>
+        <button type="button" data-mode="online" aria-pressed="false">オンライン</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <div class="play-column">
+        <section class="arena" aria-label="対戦台">
+          <header class="arena-top">
+            <p id="round-count">第1ラウンド</p>
+            <p>3点先取</p>
+          </header>
+
+          <div class="scoreboard" id="scoreboard" role="group" aria-label="得点"></div>
+
+          <div class="table-surface">
+            <div class="cycle" id="cycle" role="group" aria-label="グーはチョキに、チョキはパーに、パーはグーに勝つ"></div>
+            <div id="stage"></div>
+          </div>
+        </section>
+        <section class="history" id="history-section" aria-labelledby="history-title" hidden>
+          <h2 id="history-title">対戦の記録</h2>
+          <ol id="history"></ol>
+        </section>
+        <button class="text-button restart" id="restart" type="button">試合をやり直す</button>
+      </div>
+
+      <aside class="workshop" aria-labelledby="workshop-title">
+        <div class="workshop-heading">
+          <span class="workshop-icon" aria-hidden="true">＋</span>
+          <div>
+            <h2 id="workshop-title">手をつくる</h2>
+            <p>3Dモデルの指を動かして、手札に加えよう。</p>
+          </div>
+        </div>
+        <form id="card-form" autocomplete="off">
+          <fieldset id="editor">
+            <label for="card-name">手の名前</label>
+            <input id="card-name" name="name" maxlength="16" required placeholder="例　ねこのひげ">
+
+            <div class="pose-field">
+              <div class="pose-preview" id="draft-pose-preview" aria-hidden="true"></div>
+              <button class="button secondary" id="edit-draft-pose" type="button">3Dで手の形を編集</button>
+            </div>
+
+            <label for="card-gesture">手のメモ（任意）</label>
+            <textarea id="card-gesture" name="gesture" rows="2" maxlength="60" placeholder="例　指を3本伸ばし、左右に揺らす"></textarea>
+
+            <div class="fields-row">
+              <div>
+                <label for="primary-type">通常の判定</label>
+                <select id="primary-type" name="primary"></select>
+              </div>
+              <div>
+                <label for="alternate-type">変化後の判定</label>
+                <select id="alternate-type" name="alternate" aria-describedby="change-hint"></select>
+              </div>
+            </div>
+            <p class="field-hint" id="change-hint">変化を使った手は右の欄で判定します。使えるのは1試合に1回です。</p>
+            <button class="button add-button" type="submit">手札に加える <span aria-hidden="true">＋</span></button>
+          </fieldset>
+        </form>
+        <p class="form-message" id="form-message" role="status" hidden></p>
+        <details id="custom-section" hidden>
+          <summary id="custom-summary">つくった手</summary>
+          <ul id="custom-cards"></ul>
+        </details>
+
+        <details class="instructions" open>
+          <summary>遊び方</summary>
+          <ol>
+            <li>手札を1枚選んで、伏せて出す。</li>
+            <li>グーはチョキに、チョキはパーに、パーはグーに勝つ。同じ判定はあいこ。</li>
+            <li>変化を使うと、もう一つの判定で勝負する。あいこでも消費する。</li>
+            <li>勝つと1点。先に3点取った人の勝ち。</li>
+          </ol>
+        </details>
+      </aside>
+    </main>
+  </div>
+
+  <dialog class="pose-dialog" id="pose-dialog" aria-labelledby="pose-dialog-title">
+    <h2 id="pose-dialog-title">手の形をつくる</h2>
+    <p class="pose-instructions">関節の丸を上下にドラッグして曲げ伸ばしします。背景のドラッグや矢印キーで視点を回せます。</p>
+    <div class="pose-layout">
+      <div class="pose-view">
+        <canvas id="pose-canvas" tabindex="0" aria-label="手の3Dモデル。矢印キーで視点を回す"></canvas>
+        <p id="pose-unavailable" hidden>このブラウザでは3Dモデルを表示できません。スライダーで角度を変更できます。</p>
+        <button id="reset-view" class="button secondary" type="button">視点を戻す</button>
+      </div>
+      <div class="pose-controls">
+        <div class="pose-presets" role="group" aria-label="手の形の見本">
+          <button type="button" data-pose-preset="fist">グー</button>
+          <button type="button" data-pose-preset="peace">チョキ</button>
+          <button type="button" data-pose-preset="open">パー</button>
+        </div>
+        <label for="finger-select">動かす指</label>
+        <select id="finger-select" autofocus></select>
+        <div id="joint-sliders"></div>
+      </div>
+    </div>
+    <form method="dialog" class="dialog-actions pose-actions">
+      <button class="button secondary" value="cancel">キャンセル</button>
+      <button class="button primary" value="save">この形を使う</button>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-description"></p>
+    <form method="dialog" class="dialog-actions">
+      <button class="button secondary" value="cancel" autofocus>キャンセル</button>
+      <button class="button primary" value="confirm" id="dialog-confirm"></button>
+    </form>
+  </dialog>
+
+  <noscript><p class="no-script">遊ぶにはブラウザのJavaScriptを有効にしてください。</p></noscript>
+</body>
+</html>
