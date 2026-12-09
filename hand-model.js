@@ -9,8 +9,10 @@
 
   const defaultView = { yaw: 0.47, pitch: 0.12 };
   const radians = Math.PI / 180;
+  // roll tilts the plane a finger bends in toward the palm center; lift raises the
+  // thumb in front of the palm as it swings inward (degrees of lift per degree of swing).
   const fingerShapes = [
-    { base: [-0.66, -0.53, 0.04], yaw: 55, lengths: [0.61, 0.49, 0.43], width: 0.275 },
+    { base: [-0.66, -0.53, 0.04], yaw: 55, lengths: [0.61, 0.49, 0.43], width: 0.275, roll: 45, lift: 0.55 },
     { base: [-0.56, 0.78, 0.02], yaw: 1, lengths: [0.83, 0.51, 0.43], width: 0.225 },
     { base: [-0.10, 0.91, 0.01], yaw: 0, lengths: [0.93, 0.61, 0.46], width: 0.235 },
     { base: [0.37, 0.81, -0.02], yaw: -1, lengths: [0.85, 0.53, 0.40], width: 0.216 },
@@ -125,13 +127,19 @@
 
   function bendFinger(finger, angles) {
     const yaw = (finger.yaw + angles[0]) * radians;
-    const side = new Vector3(Math.cos(yaw), Math.sin(yaw), 0);
+    const lift = Math.max(0, -angles[0]) * (finger.lift ?? 0) * radians;
+    const roll = (finger.roll ?? 0) * radians;
+    // Frame of the finger root: along the finger, toward its little-finger side, and its bending direction.
+    const along = new Vector3(-Math.sin(yaw) * Math.cos(lift), Math.cos(yaw) * Math.cos(lift), Math.sin(lift));
+    const across = new Vector3(Math.cos(yaw), Math.sin(yaw), 0);
+    const toward = new Vector3().crossVectors(across, along).multiplyScalar(Math.cos(roll)).addScaledVector(across, Math.sin(roll));
+    const side = new Vector3().crossVectors(along, toward);
     const joints = [new Vector3(...finger.base)];
     const directions = [];
     let bend = 0;
     for (let index = 0; index < finger.lengths.length; index += 1) {
       bend += angles[index + 1] * radians;
-      const direction = new Vector3(-Math.sin(yaw) * Math.cos(bend), Math.cos(yaw) * Math.cos(bend), Math.sin(bend));
+      const direction = along.clone().multiplyScalar(Math.cos(bend)).addScaledVector(toward, Math.sin(bend));
       directions.push(direction);
       joints.push(joints.at(-1).clone().addScaledVector(direction, finger.lengths[index]));
     }
@@ -159,7 +167,8 @@
     front.crossVectors(side, lastDirection).normalize();
     finger.nailMesh.position.copy(nailCenter).addScaledVector(front, -finger.width * 0.48);
     finger.nailMesh.scale.set(nailWidth, finger.lengths[2] * 0.21, 0.028);
-    finger.nailMesh.rotation.set(bend, 0, yaw, 'ZXY');
+    finger.nailMesh.up.copy(lastDirection);
+    finger.nailMesh.lookAt(finger.nailMesh.position.clone().add(front));
     return joints;
   }
 
