@@ -83,6 +83,7 @@
   function prepareRound(focus = true) {
     match.phase = 'select';
     match.turn = match.player ?? 0;
+    match.ready = false;
     match.selected = null;
     match.change = false;
     match.choices = [null, match.mode === 'cpu' ? chooseCpu(match.charges[1], match.scores) : null];
