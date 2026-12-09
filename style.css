@@ -87,9 +87,13 @@ button:disabled { cursor: default; }
 
 .arena, .workshop, .history { border: 2px solid var(--ink); border-radius: 18px; background: var(--white); }
 .arena { overflow: hidden; box-shadow: 4px 5px 0 var(--ink); }
-.arena-top { display: flex; justify-content: space-between; gap: 12px; padding: 13px 21px; background: var(--purple); color: #fffaf1; border-bottom: 2px solid var(--ink); }
+.arena-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 21px; background: var(--purple); color: #fffaf1; border-bottom: 2px solid var(--ink); }
+.arena-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; }
 .arena-top p { margin: 0; font-size: .86rem; font-weight: 800; letter-spacing: .055em; }
 .arena-top p:last-child { color: #f0dcff; }
+.rules-button { flex: none; min-height: 44px; padding: 0 10px; border: 1px solid #d9c7ea; border-radius: 8px; background: transparent; color: #fffaf1; font-size: .84rem; font-weight: 800; }
+.rules-button:hover { background: #563f77; }
+.rules-button:focus-visible { outline-color: #f0dcff; }
 
 .scoreboard { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; padding: 16px 20px; gap: 12px; background: #eaddf7; border-bottom: 1px solid #bfb0d0; }
 .score-side { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 13px; border: 1px solid #b8aac9; border-radius: 11px; background: #f7effe; }
@@ -202,8 +206,6 @@ select:disabled, textarea:disabled, input:disabled { background: #f2eef3; }
 
 details { border-top: 1px solid var(--line); margin-top: 14px; }
 summary { min-height: 44px; padding: 12px 0 8px; cursor: pointer; font-size: .85rem; font-weight: 900; }
-.instructions ol { padding-left: 1.3em; margin: 0; color: var(--muted); font-size: .77rem; line-height: 1.64; }
-.instructions li + li { margin-top: 4px; }
 #custom-cards { list-style: none; margin: 0; padding: 0; }
 #custom-cards li { display: flex; align-items: center; gap: 6px; border-top: 1px solid #ede5f0; }
 .custom-name { flex: 1; font-size: .81rem; overflow-wrap: anywhere; }
@@ -223,6 +225,12 @@ dialog::backdrop { background: #241b34ab; }
 dialog h2 { margin: 0; font-size: 1.29rem; }
 dialog p { font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.rules-dialog h3 { margin: 17px 0 3px; font-size: .93rem; }
+.rules-dialog p { margin: 4px 0 9px; }
+.rules-dialog ol { padding-left: 1.4rem; font-size: .9rem; line-height: 1.65; }
+.rules-dialog li + li { margin-top: 4px; }
+.rules-dialog .rules-example { padding: 9px 10px; border-radius: 8px; background: var(--lilac); }
+.rules-dialog .dialog-actions { margin-top: 14px; }
 .pose-dialog { width: min(843px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overscroll-behavior: contain; }
 .pose-dialog .pose-instructions { color: var(--muted); font-size: .83rem; margin: 7px 0 13px; }
 .pose-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(204px, 1fr); gap: 16px; }
@@ -255,7 +263,7 @@ dialog p { font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
   .brand p { font-size: .8rem; line-height: 1.5; }
   .mode button { flex: 1; }
   .mode button { padding-inline: 7px; }
-  .arena-top { padding: 10px 12px; }
+  .arena-top { padding: 5px 12px; }
   .scoreboard { padding: 10px; gap: 6px; }
   .score-side { padding: 7px; gap: 4px; flex-direction: column; align-items: flex-start; }
   .score-name { font-size: .86rem; }

@@ -194,13 +194,12 @@
       toggle.disabled = !match.selected || !canChange;
       toggle.setAttribute('aria-pressed', String(match.change));
       submit.disabled = !match.selected;
-      if (!canChange) {
-        turnHelp.textContent = 'この試合の変化は使用済み。';
-      } else if (match.selected) {
+      if (match.selected) {
         const type = match.change ? match.selected.alternate : match.selected.primary;
-        turnHelp.textContent = `「${match.selected.name}」を${types[type].label}として出します。`;
+        const note = match.change ? '出すと変化を1回使います。' : canChange ? '' : '変化は使用済みです。';
+        turnHelp.textContent = `${types[type].label}で勝負します。${note}`;
       } else {
-        turnHelp.textContent = '変化は1試合に1回使えます。';
+        turnHelp.textContent = '手札を選ぶと、勝負に使う判定が表示されます。';
       }
     }
 
@@ -562,6 +561,8 @@
     confirmAction = undefined;
     if (dialog.returnValue === 'confirm') action?.();
   });
+
+  byId('rules-button').addEventListener('click', () => byId('rules-dialog').showModal());
 
   for (const mode of modes) {
     mode.addEventListener('click', () => {
