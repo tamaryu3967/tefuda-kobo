@@ -1,21 +1,23 @@
 (function () {
   'use strict';
 
-  const { types, typeIds, defaultCards, cardLimit, winScore, makeCard, readCards, chooseCpu, resolve } = TefudaRules;
-  const { normalizePose } = TefudaHandPose;
+  const {
+    standardIds, standardHands, customIds, handIds, outcomes, targets, winScore, cpuDesigns,
+    makeHand, checkDistinct, makeEffect, ownerOf, claimFor, claimNeeded, resolve, judge, cpuDesign, cpuMove,
+  } = TefudaRules;
   const { thumbnail } = TefudaHandModel;
-  const storageKey = 'tefuda-kobo.cards.v1';
+  const designKey = 'tefuda-kobo.design.v2';
   const byId = id => document.getElementById(id);
   const stage = byId('stage');
   const cycle = byId('cycle');
-  const form = byId('card-form');
-  const primary = byId('primary-type');
-  const alternate = byId('alternate-type');
-  const message = byId('form-message');
   const dialog = byId('confirm-dialog');
   const modes = [...document.querySelectorAll('[data-mode]')];
-  let customCards = [];
-  let draftPose = normalizePose();
+  const defaultDesign = {
+    name: '',
+    pose: cpuDesigns[1].pose,
+    effect: { rock: 'win', scissors: 'lose', paper: 'draw', rival: 'draw' },
+  };
+  let savedDesign = defaultDesign;
   let confirmAction;
   let match;
   let session;
@@ -23,9 +25,10 @@
   let onlineMessage = '';
 
   try {
-    customCards = readCards(localStorage.getItem(storageKey));
+    const saved = JSON.parse(localStorage.getItem(designKey));
+    if (saved) savedDesign = { ...makeHand(saved), effect: makeEffect(saved.effect) };
   } catch {
-    // The workshop still works in memory when storage is unavailable.
+    // Start from the default design when nothing valid is stored.
   }
 
   function element(tag, className, content) {
@@ -42,56 +45,52 @@
     return node;
   }
 
-  function typeBadge(type, miniature = false) {
-    const badge = element('span', `type-badge ${type}${miniature ? ' miniature' : ''}`);
-    const icon = element('span', `symbol ${type}`);
-    icon.setAttribute('aria-hidden', 'true');
-    badge.append(icon, types[type].label);
-    return badge;
-  }
-
-  function showMessage(text, error = false) {
-    message.hidden = false;
-    message.dataset.error = error;
-    message.textContent = text;
-  }
-
-  function saveCards() {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(customCards));
-      return '';
-    } catch {
-      return ' ブラウザに保存できなかったため、変更はこのページを開いている間だけ有効です。';
-    }
-  }
-
   function names() {
     if (match.mode === 'online') return match.player === 1 ? ['相手', 'あなた'] : ['あなた', '相手'];
     return match.mode === 'cpu' ? ['あなた', 'CPU'] : ['プレイヤー1', 'プレイヤー2'];
   }
 
-  function start(mode, player) {
-    match = { mode, player, round: 1, scores: [0, 0], charges: [true, true], history: [] };
+  // The player looking at the screen, or null when two players share it.
+  function viewer() {
+    if (match.mode === 'online') return match.player;
+    return match.mode === 'cpu' ? 0 : null;
+  }
+
+  function hand(id) {
+    const owner = ownerOf(id);
+    if (owner < 0) return { ...standardHands[id], tone: id, owner: '基本の手' };
+    return { ...match.hands[owner], tone: 'custom', owner: `${names()[owner]}の独自手` };
+  }
+
+  function targetLabel(target, owner) {
+    return target === 'rival' ? `${names()[1 - owner]}の独自手` : standardHands[target].name;
+  }
+
+  function start(mode, player, game = 1) {
+    match = {
+      mode, player, game, round: 1, scores: [0, 0], history: [],
+      hands: [null, null], effects: [null, null], hashes: [null, null], salt: null, honest: true, over: false,
+    };
     if (mode === 'online' && player === undefined) {
       match.phase = 'lobby';
       render();
     } else {
-      prepareRound(false);
+      beginSetup(0);
     }
   }
 
-  function prepareRound(focus = true) {
-    match.phase = 'select';
-    match.turn = match.player ?? 0;
-    match.ready = false;
-    match.selected = null;
-    match.change = false;
-    match.choices = [null, match.mode === 'cpu' ? chooseCpu(match.charges[1], match.scores) : null];
+  function beginSetup(turn, focus = false) {
+    const own = viewer();
+    match.phase = 'setup';
+    match.turn = own ?? turn;
+    const base = own === null ? defaultDesign : savedDesign;
+    match.draft = { name: base.name, pose: base.pose, effect: { ...base.effect } };
+    match.formMessage = '';
     render(focus);
   }
 
   function progress() {
-    return match.history.length > 0 || match.choices?.[0] != null;
+    return match.history.length > 0 || match.hands.some(Boolean) || Boolean(match.choices?.[0]);
   }
 
   function confirm(title, description, label, action) {
@@ -103,36 +102,172 @@
     dialog.showModal();
   }
 
-  function commit() {
-    if (match.phase !== 'select' || !match.selected) return;
-    const choice = { card: match.selected, change: match.change && match.charges[match.turn] };
-    match.choices[match.turn] = choice;
-    match.selected = null;
-    match.change = false;
-
-    if (match.mode === 'online') {
-      match.phase = 'waiting';
-      render(true);
-      session.commit(choice);
-      return;
-    }
-
-    if (match.mode === 'local' && match.turn === 0) {
-      match.phase = 'pass';
-      render(true);
-      return;
-    }
-
-    finishRound(match.choices);
+  function pass(title, hint, next) {
+    match.phase = 'pass';
+    match.pass = { title, hint, next };
+    render(true);
   }
 
-  function finishRound(choices) {
-    const result = resolve(choices);
+  function wait(title, hint) {
+    match.phase = 'waiting';
+    match.wait = { title, hint };
+    render(true);
+  }
+
+  // Runs an online step, ignoring results that arrive after this session has ended.
+  function onlineTask(task) {
+    const current = session;
+    task(async (kind, key, value) => {
+      const result = await current[kind](`${key}:${match.game}`, value);
+      if (session !== current) throw new Error('Session ended');
+      return result;
+    }).catch(() => {
+      if (session === current) leaveOnline('対戦データを確認できなかったため、接続を終了しました。');
+    });
+  }
+
+  function submitDesign() {
+    const player = match.turn;
+    const rival = match.hands[1 - player];
+    let design;
+    try {
+      design = { hand: makeHand(match.draft), effect: makeEffect(match.draft.effect) };
+      checkDistinct(design.hand, rival);
+    } catch (error) {
+      match.formMessage = error.message;
+      render();
+      byId('design-message').focus();
+      return;
+    }
+    match.hands[player] = design.hand;
+    match.effects[player] = design.effect;
+    match.draft = null;
+
+    if (viewer() !== null) {
+      savedDesign = { ...design.hand, effect: design.effect };
+      try {
+        localStorage.setItem(designKey, JSON.stringify(savedDesign));
+      } catch {
+        // The design is only remembered for this page when storage is unavailable.
+      }
+    }
+
+    if (match.mode === 'cpu') {
+      const cpu = cpuDesign(design.hand);
+      match.hands[1] = cpu.hand;
+      match.effects[1] = cpu.effect;
+      match.phase = 'unveil';
+      render(true);
+    } else if (match.mode === 'local') {
+      if (player === 0) pass('プレイヤー2に交代', 'プレイヤー1は独自手を決めました。端末を渡してください。', () => beginSetup(1, true));
+      else {
+        match.phase = 'unveil';
+        render(true);
+      }
+    } else {
+      wait('独自手を決めました', '相手が独自手を決めると、お互いの形を公開します。');
+      onlineTask(async exchange => {
+        match.salt = TefudaOnline.randomHex();
+        match.hashes[player] = await TefudaOnline.digest(JSON.stringify([match.salt, design.effect]));
+        const other = await exchange('sealed', 'hand', { hand: design.hand, hash: match.hashes[player] });
+        if (typeof other?.hash !== 'string' || !/^[0-9a-f]{64}$/.test(other.hash)) throw new Error('Invalid hand');
+        match.hands[1 - player] = makeHand(other.hand);
+        match.hashes[1 - player] = other.hash;
+        match.phase = 'unveil';
+        render(true);
+      });
+    }
+  }
+
+  function prepareRound(focus = true) {
+    match.phase = 'select';
+    match.turn = viewer() ?? 0;
+    match.selected = null;
+    match.choices = [null, null];
+    render(focus);
+  }
+
+  function commit() {
+    if (match.phase !== 'select' || !match.selected) return;
+    const player = match.turn;
+    match.choices[player] = match.selected;
+    match.selected = null;
+
+    if (match.mode === 'local') {
+      if (player === 0) pass('プレイヤー2に交代', 'プレイヤー1は手を伏せました。端末を渡してください。', () => {
+        match.turn = 1;
+        match.phase = 'select';
+        render(true);
+      });
+      else finishRound(judge(match.choices, match.effects));
+    } else if (match.mode === 'cpu') {
+      match.choices[1] = cpuMove();
+      finishRound(judge(match.choices, match.effects));
+    } else {
+      wait('手を伏せました', '相手が手を選ぶと、審判の判定を表示します。');
+      onlineTask(async exchange => {
+        const round = match.round;
+        const other = await exchange('sealed', `move:${round}`, match.choices[player]);
+        if (!handIds.includes(other)) throw new Error('Invalid move');
+        const hands = player === 0 ? [match.choices[0], other] : [other, match.choices[1]];
+        const claims = [null, null];
+        claims[player] = claimFor(player, match.effects[player], hands);
+        claims[1 - player] = await exchange('swap', `claim:${round}`, claims[player]);
+        const expected = claimNeeded(1 - player, hands);
+        if (expected ? !Object.hasOwn(outcomes, claims[1 - player]) : claims[1 - player] !== null) throw new Error('Invalid claim');
+        const result = { hands, claims, winner: resolve(hands, claims) };
+        if (result.winner !== null && match.scores[result.winner] + 1 >= winScore) {
+          // The match is over, so both sides prove their effects matched what they declared.
+          const proof = await exchange('swap', 'proof', { salt: match.salt, effect: match.effects[player] });
+          await checkProof(proof, [...match.history, result]);
+        }
+        finishRound(result);
+      });
+    }
+  }
+
+  async function checkProof(proof, rounds) {
+    const other = 1 - match.player;
+    const effect = makeEffect(proof?.effect);
+    const salt = typeof proof?.salt === 'string' && /^[0-9a-f]{32}$/.test(proof.salt) ? proof.salt : '';
+    const hash = await TefudaOnline.digest(JSON.stringify([salt, effect]));
+    match.effects[other] = effect;
+    match.honest = hash === match.hashes[other]
+      && rounds.every(({ hands, claims }) => claimFor(other, effect, hands) === claims[other]);
+  }
+
+  function finishRound(result) {
     if (result.winner !== null) match.scores[result.winner] += 1;
-    match.charges = match.charges.map((available, player) => available && !choices[player].change);
     match.history.push(result);
+    match.over = match.scores.includes(winScore);
     match.phase = 'reveal';
     render(true);
+  }
+
+  function advanceRound() {
+    if (match.over) {
+      start(match.mode, match.player, match.game + 1);
+      stage.querySelector('.stage-heading').focus();
+    } else {
+      match.round += 1;
+      prepareRound();
+    }
+  }
+
+  // Outcomes of a custom hand that anyone can work out from the public results.
+  function revealedFacts(owner) {
+    const facts = {};
+    const id = customIds[owner];
+    for (const { hands, winner } of match.history) {
+      const side = hands.indexOf(id);
+      if (side < 0 || hands[0] === hands[1]) continue;
+      const other = hands[1 - side];
+      const target = ownerOf(other) >= 0 ? 'rival' : other;
+      // A draw between two custom hands may come from disagreeing effects, so it reveals nothing.
+      if (target === 'rival' && winner === null) continue;
+      facts[target] = winner === null ? 'draw' : winner === side ? 'win' : 'lose';
+    }
+    return facts;
   }
 
   function stageHeading(title, hint) {
@@ -142,31 +277,128 @@
     if (hint) stage.append(element('p', 'stage-hint', hint));
   }
 
-  function cardFace(container, card, flipped = false) {
-    const active = flipped ? card.alternate : card.primary;
-    const pose = flipped && defaultCards.includes(card) ? defaultCards.find(hand => hand.primary === active).pose : card.pose;
-    const model = thumbnail(pose);
-    const portrait = element('span', `${model ? 'card-sculpture' : 'card-seal'} ${active}`);
+  function cardFace(container, id) {
+    const info = hand(id);
+    const model = thumbnail(info.pose);
+    const portrait = element('span', `card-sculpture ${info.tone}`);
     portrait.setAttribute('aria-hidden', 'true');
-    portrait.append(model || element('span', `symbol ${active}`));
+    if (model) portrait.append(model);
     const body = element('span', 'card-body');
-    body.append(element('span', 'card-name', card.name));
-    if (card.gesture) body.append(element('span', 'card-gesture', card.gesture));
-    const tags = element('span', 'card-tags');
-    tags.append(typeBadge(active, true));
-    if (flipped) {
-      tags.append(element('span', 'change-label', `${types[card.primary].label}から変化`));
-    } else if (match.phase === 'select') {
-      tags.append(element('span', 'change-label', `変化 → ${types[card.alternate].label}`));
-    }
-    body.append(tags);
+    body.append(element('span', 'card-name', info.name), element('span', `hand-owner ${info.tone}`, info.owner));
     container.append(portrait, body);
   }
 
+  function effectTable(owner, effect, facts = {}) {
+    const table = element('dl', 'effect-table');
+    for (const target of targets) {
+      const value = effect?.[target] ?? facts[target];
+      const cell = element('dd', value ? `outcome ${value}` : 'outcome unknown', value ? outcomes[value] : '？');
+      if (!effect && value) cell.append(element('small', '', '判明'));
+      table.append(element('dt', '', `${targetLabel(target, owner)}に`), cell);
+    }
+    return table;
+  }
+
+  function renderSetup() {
+    const local = match.mode === 'local';
+    const player = match.turn;
+    const draft = match.draft;
+    stageHeading(local ? `${names()[player]}の独自手` : '独自手をつくる',
+      local ? '相手に画面を見せずに、独自手の形と効果を決めてください。'
+        : '形と名前は相手に公開されます。効果を知っているのは、あなたと審判だけです。');
+
+    const form = element('form', 'design-form');
+    form.noValidate = true;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      submitDesign();
+    });
+
+    const label = element('label', '', '独自手の名前');
+    const name = element('input');
+    name.id = label.htmlFor = 'design-name';
+    name.maxLength = 16;
+    name.autocomplete = 'off';
+    name.placeholder = '例　ピストル';
+    name.value = draft.name;
+    name.addEventListener('input', () => { draft.name = name.value; });
+
+    const poseField = element('div', 'pose-field');
+    const preview = element('div', 'pose-preview');
+    preview.setAttribute('aria-hidden', 'true');
+    const showPose = () => {
+      const model = thumbnail(draft.pose);
+      preview.replaceChildren(...(model ? [model] : []));
+    };
+    showPose();
+    const edit = button('button secondary', '3Dで手の形をつくる', () => {
+      TefudaHandEditor.open(draft.pose, pose => {
+        draft.pose = pose;
+        showPose();
+        edit.focus();
+      });
+    });
+    poseField.append(preview, edit);
+
+    const effects = element('fieldset', 'effect-fields');
+    effects.append(element('legend', '', '効果（審判にだけ伝わります）'));
+    for (const target of targets) {
+      const row = element('div', 'effect-row');
+      row.setAttribute('role', 'radiogroup');
+      const title = element('span', 'effect-target', `${targetLabel(target, player)}に`);
+      title.id = `effect-${target}-label`;
+      row.setAttribute('aria-labelledby', title.id);
+      const choices = element('span', 'effect-choices');
+      for (const [value, text] of Object.entries(outcomes)) {
+        const option = element('label', `effect-choice ${value}`);
+        const radio = element('input');
+        radio.type = 'radio';
+        radio.name = `effect-${target}`;
+        radio.value = value;
+        radio.checked = draft.effect[target] === value;
+        radio.addEventListener('change', () => { draft.effect[target] = value; });
+        option.append(radio, element('span', '', text));
+        choices.append(option);
+      }
+      row.append(title, choices);
+      effects.append(row);
+    }
+
+    const hint = element('p', 'field-hint', 'グー・チョキ・パーの少なくとも1つには負ける必要があります。相手の独自手との勝敗は、お互いの効果が食い違うとあいこになります。');
+    const note = element('p', 'form-message', match.formMessage);
+    note.id = 'design-message';
+    note.tabIndex = -1;
+    note.dataset.error = 'true';
+    note.setAttribute('role', 'status');
+    note.hidden = !match.formMessage;
+    const submit = element('button', 'button primary design-submit', 'この独自手で決定');
+    submit.type = 'submit';
+    form.append(label, name, poseField, effects, hint, note, submit);
+    stage.append(form);
+  }
+
+  function renderPass() {
+    stage.append(element('div', 'facedown', '？'));
+    stageHeading(match.pass.title, match.pass.hint);
+    stage.append(button('button primary', 'プレイヤー2の準備完了', match.pass.next));
+  }
+
+  function renderUnveil() {
+    stageHeading('独自手の公開', 'お互いの独自手の形が公開されました。効果は持ち主しか知りません。勝敗から推理しましょう。');
+    const faceoff = element('div', 'faceoff');
+    for (const id of customIds) {
+      const face = element('div', 'hand-card custom');
+      cardFace(face, id);
+      faceoff.append(face);
+    }
+    stage.append(faceoff, button('button primary next-button', '対戦をはじめる', () => prepareRound()));
+  }
+
   function renderSelection() {
-    const title = match.mode === 'local' ? `${names()[match.turn]}の手番` : 'どの手を出す？';
-    const hint = match.mode === 'cpu' ? 'CPUは手を伏せています。あなたの手を選んでください。'
-      : match.mode === 'local' ? '相手に画面を見せず、手札を1枚選んでください。'
+    const player = match.turn;
+    const title = match.mode === 'local' ? `${names()[player]}の手番` : 'どの手を出す？';
+    const hint = match.mode === 'cpu' ? 'CPUは手を伏せています。5種類の手から1つ選んでください。'
+      : match.mode === 'local' ? '相手に画面を見せず、手を1つ選んでください。'
         : 'お互いが選んだら、両方の手を公開します。';
     stageHeading(title, hint);
 
@@ -174,58 +406,95 @@
     deck.setAttribute('role', 'group');
     deck.setAttribute('aria-label', '出す手を選ぶ');
     const cardButtons = [];
-    const cards = [...defaultCards, ...customCards];
-
-    const actions = element('div', 'turn-actions');
-    const toggle = button('button toggle', '変化を使う', () => {
-      match.change = !match.change;
-      updateChoice();
-    });
     const submit = button('button primary play-button', 'この手を出す', commit);
     const turnHelp = element('p', 'turn-help');
     turnHelp.id = 'turn-help';
-    toggle.setAttribute('aria-describedby', turnHelp.id);
 
     function updateChoice() {
-      for (const [card, node] of cardButtons) {
-        node.setAttribute('aria-pressed', String(match.selected === card));
-      }
-      const canChange = match.charges[match.turn];
-      toggle.disabled = !match.selected || !canChange;
-      toggle.setAttribute('aria-pressed', String(match.change));
+      for (const [id, node] of cardButtons) node.setAttribute('aria-pressed', String(match.selected === id));
       submit.disabled = !match.selected;
-      if (match.selected) {
-        const type = match.change ? match.selected.alternate : match.selected.primary;
-        const note = match.change ? '出すと変化を1回使います。' : canChange ? '' : '変化は使用済みです。';
-        turnHelp.textContent = `${types[type].label}で勝負します。${note}`;
-      } else {
-        turnHelp.textContent = '手札を選ぶと、勝負に使う判定が表示されます。';
-      }
+      turnHelp.textContent = match.selected ? `「${hand(match.selected).name}」を出します。` : '出す手を選んでください。相手の独自手も出せます。';
     }
 
-    for (const card of cards) {
-      const node = button(`hand-card ${card.primary}`, undefined, () => {
-        match.selected = card;
+    for (const id of handIds) {
+      const node = button(`hand-card ${hand(id).tone}`, undefined, () => {
+        match.selected = id;
         updateChoice();
       });
-      cardFace(node, card);
-      cardButtons.push([card, node]);
+      cardFace(node, id);
+      cardButtons.push([id, node]);
       deck.append(node);
     }
 
-    actions.append(toggle, submit);
+    const actions = element('div', 'turn-actions');
+    actions.append(submit);
     stage.append(deck, turnHelp, actions);
+    if (match.mode === 'local') {
+      // Kept folded so the other player does not see it when the device changes hands.
+      const secret = element('details', 'secret-effect');
+      secret.append(element('summary', '', '自分の独自手の効果を確認'), effectTable(player, match.effects[player]));
+      stage.append(secret);
+    }
     updateChoice();
   }
 
-  function renderPass() {
-    stage.append(element('div', 'facedown', '？'));
-    stageHeading('プレイヤー2に交代', 'プレイヤー1は手を伏せました。端末を渡してください。');
-    stage.append(button('button primary', 'プレイヤー2の準備完了', () => {
-      match.turn = 1;
-      match.phase = 'select';
+  function explanation({ hands, winner }) {
+    const [a, b] = hands;
+    if (a === b) return '同じ手なので、あいこです。';
+    if (ownerOf(a) < 0 && ownerOf(b) < 0) {
+      return `${standardHands[hands[winner]].name}が${standardHands[hands[1 - winner]].name}に勝ちました。`;
+    }
+    return winner === null ? '審判の判定は、あいこでした。' : '審判が独自手の効果で判定しました。';
+  }
+
+  function renderReveal(result) {
+    const players = names();
+    const title = result.winner === null ? 'あいこ' : `${players[result.winner]}の${match.over ? '勝利' : '勝ち'}`;
+    stageHeading(title, explanation(result));
+
+    const faceoff = element('div', 'faceoff');
+    result.hands.forEach((id, player) => {
+      const slot = element('div', 'reveal-slot');
+      slot.append(element('span', 'reveal-player', players[player]));
+      const face = element('div', `hand-card ${hand(id).tone}${result.winner === player ? ' winner' : ''}`);
+      cardFace(face, id);
+      slot.append(face);
+      faceoff.append(slot);
+    });
+    stage.append(faceoff);
+
+    if (match.over) {
+      const answers = element('section', 'answers');
+      answers.append(element('h3', '', '答え合わせ'));
+      if (!match.honest) {
+        answers.append(element('p', 'warning', '相手の申告が対戦前に決めた効果と食い違っています。判定が正しくなかった可能性があります。'));
+      }
+      customIds.forEach((id, owner) => {
+        const block = element('div', 'answer');
+        block.append(element('p', 'answer-title', `${hand(id).owner}「${hand(id).name}」`), effectTable(owner, match.effects[owner]));
+        answers.append(block);
+      });
+      stage.append(answers);
+    }
+
+    const next = button('button primary next-button', match.over ? 'もう一度遊ぶ' : '次のラウンド', () => {
+      if (match.mode !== 'online') {
+        advanceRound();
+        return;
+      }
+      match.ready = true;
       render(true);
-    }));
+      onlineTask(async exchange => {
+        await exchange('swap', `next:${match.round}`, true);
+        match.ready = false;
+        advanceRound();
+      });
+    });
+    if (match.ready) {
+      next.disabled = true;
+      next.textContent = '相手の準備を待っています';
+    }
+    stage.append(next);
   }
 
   function leaveOnline(message = '') {
@@ -258,16 +527,6 @@
           stage.querySelector('.stage-heading').focus();
         },
         onClose: leaveOnline,
-        onRound(choices) {
-          if (choices.some((choice, index) => choice.change && !match.charges[index])) {
-            leaveOnline('ルールと異なる手を受信したため、対戦を終了しました。');
-            return;
-          }
-          finishRound(choices);
-        },
-        onAdvance() {
-          advanceRound();
-        },
       });
     } catch {
       leaveOnline('オンライン対戦を開始できませんでした。対応ブラウザでもう一度試してください。');
@@ -331,65 +590,20 @@
     stage.append(code, input, copy, notice);
   }
 
-  function advanceRound() {
-    if (match.scores.includes(winScore)) {
-      start(match.mode, match.player);
-      stage.querySelector('.stage-heading').focus();
-    } else {
-      match.round += 1;
-      prepareRound();
-    }
-  }
-
-  function explanation(result) {
-    if (result.winner === null) return `どちらも${types[result.effective[0]].label}の判定です。得点は入りません。`;
-    const [win, lose] = [result.winner, 1 - result.winner];
-    const winningType = types[result.effective[win]];
-    const losingType = types[result.effective[lose]];
-    return `${winningType.label}が${losingType.label}に勝ちました。`;
-  }
-
-  function renderReveal(result) {
-    const players = names();
-    const finished = match.scores.includes(winScore);
-    const title = result.winner === null ? 'あいこ' : `${players[result.winner]}の${finished ? '勝利' : '勝ち'}`;
-    stageHeading(title, explanation(result));
-
-    const faceoff = element('div', 'faceoff');
-    result.choices.forEach(({ card, change }, player) => {
-      const slot = element('div', 'reveal-slot');
-      slot.append(element('span', 'reveal-player', players[player]));
-      const face = element('div', `hand-card ${result.effective[player]}${result.winner === player ? ' winner' : ''}`);
-      cardFace(face, card, change);
-      slot.append(face);
-      faceoff.append(slot);
-    });
-    stage.append(faceoff);
-    const next = button('button primary next-button', finished ? 'もう一度遊ぶ' : '次のラウンド', () => {
-      if (match.mode === 'online') {
-        match.ready = true;
-        render(true);
-        session.advance();
-      } else {
-        advanceRound();
-      }
-    });
-    if (match.ready) {
-      next.disabled = true;
-      next.textContent = '相手の準備を待っています';
-    }
-    stage.append(next);
-  }
-
   function renderCycle(result) {
     cycle.replaceChildren();
-    const winningType = result?.winner != null ? result.effective[result.winner] : null;
-    for (const type of typeIds) {
-      const arrow = element('span', 'cycle-arrow', types[type].beats === typeIds[0] ? '↺' : '→');
-      arrow.classList.toggle('active', type === winningType);
+    const winning = result?.winner != null ? result.hands[result.winner] : null;
+    for (const id of standardIds) {
+      const badge = element('span', `type-badge ${id}`);
+      const icon = element('span', `symbol ${id}`);
+      icon.setAttribute('aria-hidden', 'true');
+      badge.append(icon, standardHands[id].name);
+      const arrow = element('span', 'cycle-arrow', id === 'paper' ? '↺' : '→');
+      arrow.classList.toggle('active', id === winning && ownerOf(result.hands[1 - result.winner]) < 0);
       arrow.setAttribute('aria-hidden', 'true');
-      cycle.append(typeBadge(type), arrow);
+      cycle.append(badge, arrow);
     }
+    cycle.append(element('span', 'type-badge custom', '＋ 独自手×2'));
   }
 
   function renderScores() {
@@ -398,13 +612,13 @@
     names().forEach((name, player) => {
       const side = element('div', `score-side side-${player + 1}`);
       const identity = element('div', 'score-identity');
-      const isActive = match.phase === 'select' && player === match.turn;
       identity.append(element('p', 'score-name', name));
-      identity.append(element('p', 'score-charge', match.charges[player] ? '変化あり' : '変化済み'));
-      side.classList.toggle('active', isActive);
+      const own = match.hands[player];
+      identity.append(element('p', 'score-charge', own ? `独自手「${own.name}」` : '独自手を準備中'));
+      side.classList.toggle('active', ['select', 'setup'].includes(match.phase) && player === match.turn);
       const points = element('div', 'score-points');
       points.setAttribute('role', 'img');
-      points.setAttribute('aria-label', `${match.scores[player]}点`);
+      points.setAttribute('aria-label', `${match.scores[player]}勝`);
       for (let i = 0; i < winScore; i += 1) {
         const point = element('span', i < match.scores[player] ? 'point filled' : 'point');
         point.setAttribute('aria-hidden', 'true');
@@ -429,132 +643,63 @@
       const result = match.history[index];
       const row = element('li');
       const outcome = result.winner === null ? 'あいこ' : `${players[result.winner]}の勝ち`;
-      const played = result.choices.map(({ card }, player) => `${card.name}（${types[result.effective[player]].label}）`);
       row.append(element('span', 'history-round', `第${index + 1}回`), element('strong', '', outcome),
-        element('span', 'history-played', played.join(' 対 ')));
+        element('span', 'history-played', result.hands.map(id => hand(id).name).join(' 対 ')));
       history.append(row);
     }
   }
 
-  function renderWorkshop() {
-    const editingLocked = match.mode === 'local' && match.phase !== 'reveal' && match.choices[0] !== null;
-    byId('editor').disabled = editingLocked || customCards.length >= cardLimit;
-    if (editingLocked) {
-      showMessage('両者の手を公開すると、手札を編集できます。');
-    } else if (message.textContent.startsWith('両者の手を公開')) {
-      message.hidden = true;
-      message.textContent = '';
+  function renderNotebook() {
+    const notebook = byId('notebook');
+    notebook.replaceChildren();
+    if (!match.hands.every(Boolean)) {
+      notebook.append(element('p', 'notebook-empty', 'お互いの独自手が決まると、ここに効果のメモが表示されます。対戦の勝敗から判明した効果も書き込まれます。'));
+      return;
     }
-    byId('custom-section').hidden = customCards.length === 0;
-    byId('custom-summary').textContent = `つくった手（${customCards.length}/${cardLimit}）`;
-    const list = byId('custom-cards');
-    list.replaceChildren();
-    for (const card of customCards) {
-      const row = element('li');
-      const edit = button('text-button', '形を編集', () => {
-        TefudaHandEditor.open(card.pose, pose => {
-          const edited = { ...card, pose };
-          customCards = customCards.map(item => item === card ? edited : item);
-          if (match.selected === card) match.selected = edited;
-          showMessage(`「${card.name}」の形を更新しました。${saveCards()}`);
-          render();
-          byId(edit.id).focus();
-        });
-      });
-      edit.id = `edit-${card.id}`;
-      edit.setAttribute('aria-label', `「${card.name}」の形を編集`);
-      edit.disabled = editingLocked;
-      const remove = button('text-button', '削除', () => {
-        confirm('手札から削除する？', `「${card.name}」を手札から削除します。`, '削除する', () => {
-          customCards = customCards.filter(item => item !== card);
-          if (match.selected === card) {
-            match.selected = null;
-            match.change = false;
-          }
-          showMessage(`「${card.name}」を削除しました。${saveCards()}`);
-          render();
-          (customCards.length ? byId('custom-summary') : byId('card-name')).focus();
-        });
-      });
-      remove.setAttribute('aria-label', `「${card.name}」を削除`);
-      remove.disabled = editingLocked;
-      row.append(typeBadge(card.primary, true), element('span', 'custom-name', card.name), edit, remove);
-      list.append(row);
-    }
+    customIds.forEach((id, owner) => {
+      const known = match.over || owner === viewer() ? match.effects[owner] : null;
+      const block = element('section', 'note-hand');
+      const model = thumbnail(match.hands[owner].pose);
+      const portrait = element('span', 'card-sculpture custom');
+      portrait.setAttribute('aria-hidden', 'true');
+      if (model) portrait.append(model);
+      const title = element('div', 'note-title');
+      title.append(element('h3', '', match.hands[owner].name), element('p', '', hand(id).owner));
+      const head = element('div', 'note-head');
+      head.append(portrait, title);
+      block.append(head, effectTable(owner, known, revealedFacts(owner)));
+      notebook.append(block);
+    });
   }
 
   function render(focus = false) {
     const online = match.mode === 'online';
-    const status = online && match.player === undefined ? 'オンライン対戦' : `第${match.round}ラウンド`;
-    byId('round-count').textContent = status;
+    const lobby = online && match.player === undefined;
+    byId('round-count').textContent = lobby ? 'オンライン対戦'
+      : ['setup', 'unveil'].includes(match.phase) || (match.phase === 'pass' && !match.hands[1]) ? '独自手の準備' : `第${match.round}ラウンド`;
     byId('restart').textContent = online ? '部屋を出る' : '試合をやり直す';
     byId('restart').disabled = online ? !session && match.phase === 'lobby' : !progress();
-    byId('scoreboard').hidden = online && match.player === undefined;
-    cycle.hidden = byId('scoreboard').hidden;
+    byId('scoreboard').hidden = lobby;
+    cycle.hidden = lobby;
     for (const mode of modes) mode.setAttribute('aria-pressed', String(mode.dataset.mode === match.mode));
     renderScores();
     stage.replaceChildren();
     stage.className = `stage-${match.phase}`;
     const result = match.phase === 'reveal' ? match.history.at(-1) : null;
     renderCycle(result);
-    if (match.phase === 'select') renderSelection();
+    if (match.phase === 'setup') renderSetup();
     if (match.phase === 'pass') renderPass();
+    if (match.phase === 'unveil') renderUnveil();
+    if (match.phase === 'select') renderSelection();
     if (match.phase === 'lobby') renderLobby();
     if (match.phase === 'room') renderRoom();
     if (match.phase === 'connecting') stageHeading('接続中', 'オンライン対戦サービスに接続しています。');
-    if (match.phase === 'waiting') stageHeading('手を伏せました', '相手が手を選ぶと、結果が表示されます。');
+    if (match.phase === 'waiting') stageHeading(match.wait.title, match.wait.hint);
     if (result) renderReveal(result);
     renderHistory();
-    renderWorkshop();
+    renderNotebook();
     if (focus) stage.querySelector('.stage-heading').focus();
   }
-
-  function updateAlternates() {
-    const previous = alternate.value;
-    const valid = typeIds.filter(type => type !== primary.value);
-    alternate.replaceChildren(...valid.map(type => new Option(types[type].label, type)));
-    if (valid.includes(previous)) alternate.value = previous;
-  }
-
-  for (const type of typeIds) primary.add(new Option(types[type].label, type));
-  primary.addEventListener('change', updateAlternates);
-  updateAlternates();
-
-  function renderDraftPose() {
-    const preview = byId('draft-pose-preview');
-    const model = thumbnail(draftPose);
-    preview.hidden = !model;
-    preview.replaceChildren(...(model ? [model] : []));
-  }
-
-  byId('edit-draft-pose').addEventListener('click', () => {
-    TefudaHandEditor.open(draftPose, pose => {
-      draftPose = pose;
-      renderDraftPose();
-    });
-  });
-
-  renderDraftPose();
-
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    if (byId('editor').disabled) return;
-    const input = new FormData(form);
-    try {
-      const id = `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-      const card = makeCard({ ...Object.fromEntries(input), id, pose: draftPose }, [...defaultCards, ...customCards]);
-      customCards.push(card);
-      showMessage(`「${card.name}」を手札に加えました。${saveCards()}`);
-      form.reset();
-      draftPose = normalizePose();
-      renderDraftPose();
-      updateAlternates();
-      render();
-      (customCards.length >= cardLimit ? byId('custom-summary') : byId('card-name')).focus();
-    } catch (error) {
-      showMessage(error.message, true);
-    }
-  });
 
   dialog.addEventListener('close', () => {
     const action = confirmAction;
@@ -588,7 +733,7 @@
       else confirm('部屋を出る？', '接続を終了して、部屋コードの入力画面に戻ります。', '部屋を出る', () => leaveOnline());
       return;
     }
-    confirm('試合をやり直す？', '得点をリセットして、第1ラウンドから始めます。', 'やり直す', () => {
+    confirm('試合をやり直す？', '得点をリセットして、独自手づくりからやり直します。', 'やり直す', () => {
       start(match.mode);
       stage.querySelector('.stage-heading').focus();
     });

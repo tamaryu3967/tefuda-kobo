@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e4">
   <title>手札工房</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
   <script src="vendor/three.js" defer></script>
   <script src="vendor/peerjs.js" defer></script>
   <script src="hand-pose.js" defer></script>
-  <script src="rules.js" defer></script>
+  <script src="rules.js?v=4" defer></script>
   <script src="hand-model.js" defer></script>
   <script src="hand-editor.js" defer></script>
-  <script src="online.js" defer></script>
-  <script src="game.js?v=3" defer></script>
+  <script src="online.js?v=4" defer></script>
+  <script src="game.js?v=4" defer></script>
 </head>
 <body>
   <div class="page">
@@ -22,7 +22,7 @@
         <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
         <div>
           <h1>手札工房</h1>
-          <p>自分だけの手をつくって、じゃんけん。</p>
+          <p>独自手をつくって推理する、自由律じゃんけん。</p>
         </div>
       </div>
       <div class="mode" role="group" aria-label="対戦モード">
@@ -38,7 +38,7 @@
           <header class="arena-top">
             <div class="arena-meta">
               <p id="round-count">第1ラウンド</p>
-              <p>3点先取</p>
+              <p>4勝先取</p>
             </div>
             <button class="rules-button" id="rules-button" type="button" aria-haspopup="dialog">遊び方</button>
           </header>
@@ -46,7 +46,7 @@
           <div class="scoreboard" id="scoreboard" role="group" aria-label="得点"></div>
 
           <div class="table-surface">
-            <div class="cycle" id="cycle" role="group" aria-label="グーはチョキに、チョキはパーに、パーはグーに勝つ"></div>
+            <div class="cycle" id="cycle" role="group" aria-label="グーはチョキに、チョキはパーに、パーはグーに勝つ。ほかに独自手が2つ"></div>
             <div id="stage"></div>
           </div>
         </section>
@@ -57,63 +57,33 @@
         <button class="text-button restart" id="restart" type="button">試合をやり直す</button>
       </div>
 
-      <aside class="workshop" aria-labelledby="workshop-title">
+      <aside class="workshop notebook" aria-labelledby="notebook-title">
         <div class="workshop-heading">
-          <span class="workshop-icon" aria-hidden="true">＋</span>
+          <span class="workshop-icon" aria-hidden="true">？</span>
           <div>
-            <h2 id="workshop-title">手をつくる</h2>
-            <p>3Dモデルの指を動かして、手札に加えよう。</p>
+            <h2 id="notebook-title">独自手ノート</h2>
+            <p>効果は持ち主しか知りません。勝敗から推理しよう。</p>
           </div>
         </div>
-        <form id="card-form" autocomplete="off">
-          <fieldset id="editor">
-            <label for="card-name">手の名前</label>
-            <input id="card-name" name="name" maxlength="16" required placeholder="例　ねこのひげ">
-
-            <div class="pose-field">
-              <div class="pose-preview" id="draft-pose-preview" aria-hidden="true"></div>
-              <button class="button secondary" id="edit-draft-pose" type="button">3Dで手の形を編集</button>
-            </div>
-
-            <label for="card-gesture">手のメモ（任意）</label>
-            <textarea id="card-gesture" name="gesture" rows="2" maxlength="60" placeholder="例　指を3本伸ばし、左右に揺らす"></textarea>
-
-            <div class="fields-row">
-              <div>
-                <label for="primary-type">通常の判定</label>
-                <select id="primary-type" name="primary"></select>
-              </div>
-              <div>
-                <label for="alternate-type">変化後の判定</label>
-                <select id="alternate-type" name="alternate" aria-describedby="change-hint"></select>
-              </div>
-            </div>
-            <p class="field-hint" id="change-hint">変化を使った手は右の欄で判定します。使えるのは1試合に1回です。</p>
-            <button class="button add-button" type="submit">手札に加える <span aria-hidden="true">＋</span></button>
-          </fieldset>
-        </form>
-        <p class="form-message" id="form-message" role="status" hidden></p>
-        <details id="custom-section" hidden>
-          <summary id="custom-summary">つくった手</summary>
-          <ul id="custom-cards"></ul>
-        </details>
-
+        <div id="notebook"></div>
       </aside>
     </main>
   </div>
 
   <dialog class="rules-dialog" id="rules-dialog" aria-labelledby="rules-title">
     <h2 id="rules-title" tabindex="-1" autofocus>遊び方</h2>
-    <ol>
-      <li>手札を1枚選び、「この手を出す」を押します。お互いに手を決めたら公開します。</li>
-      <li>グーはチョキに、チョキはパーに、パーはグーに勝ちます。</li>
-      <li>勝つと1点、あいこは0点。先に3点取った方の勝ちです。</li>
-    </ol>
-    <h3>変化は1試合に1回</h3>
-    <p>手札を選んでから「変化を使う」を押すと、カードの「変化 →」に書かれた手で勝負します。手を出す前なら、同じボタンでもとに戻せます。あいこでも、出した後は使用済みになります。</p>
-    <p class="rules-example">たとえば、グーを選んで変化を使うとパーになります。相手がグーを出したら、パーになったあなたの勝ちです。</p>
-    <h3>自作の手の判定</h3>
-    <p>3Dで作った指の形に、通常時と変化後の判定を割り当てます。通常の判定をチョキにした手は、対戦でチョキとして扱われます。</p>
+    <p>『地雷グリコ』に登場する「自由律ジャンケン」のルールで遊びます。</p>
+    <h3>1. 独自手をつくる</h3>
+    <p>グー・チョキ・パーのほかに、お互いが1つずつ「独自手」をつくります。3Dモデルの指を曲げて形を決め、グー・チョキ・パー・相手の独自手それぞれに対する勝ち・負け・あいこを決めます。</p>
+    <p>グー・チョキ・パーの少なくとも1つには負ける必要があります。</p>
+    <h3>2. 形は公開、効果は秘密</h3>
+    <p>独自手の形と名前はお互いに公開されます。効果を知っているのは持ち主と審判（このゲーム）だけです。</p>
+    <h3>3. 5種類の手で勝負</h3>
+    <p>グー・チョキ・パーと2つの独自手、合計5種類から1つを出します。<strong>相手の独自手も出せます。</strong>結果は審判が判定し、理由は明かされません。先に4勝した方の勝ちです。</p>
+    <p class="rules-example">たとえば相手の独自手をグーにぶつけて勝てば、「相手の独自手はグーに勝つ」と分かります。判明した効果は独自手ノートに記録されます。</p>
+    <h3>細かい判定</h3>
+    <p>同じ手どうしはあいこです。独自手どうしの勝負は、片方が「勝ち」、もう片方が「負け」と決めていたときだけ決着し、それ以外はあいこになります。</p>
+    <p>オンライン対戦では、お互いの効果を暗号化して先に預け、試合後に答え合わせをします。申告に食い違いがあれば表示されます。</p>
     <form method="dialog" class="dialog-actions">
       <button class="button primary">閉じる</button>
     </form>

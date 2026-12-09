@@ -2,9 +2,10 @@
   'use strict';
 
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const prefix = 'tefuda-kobo-v1-';
-  const protocol = 'tefuda-kobo/1';
-  const { defaultCards, makeCard } = TefudaRules;
+  const prefix = 'tefuda-kobo-v2-';
+  const protocol = 'tefuda-kobo/2';
+  const keyPattern = /^[a-z]+(:[0-9]{1,4}){1,2}$/;
+  const sizeLimit = 4096;
 
   function parseCode(value) {
     const code = value.toUpperCase().replace(/[\s-]/g, '');
@@ -26,30 +27,23 @@
     return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   }
 
+  function randomHex() {
+    return hex(crypto.getRandomValues(new Uint8Array(16)));
+  }
+
   async function digest(payload) {
     const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
     return hex(new Uint8Array(hash));
   }
 
-  function unpack(payload, round) {
-    const [sequence, nonce, move] = JSON.parse(payload);
-    if (sequence !== round || !/^[0-9a-f]{32}$/.test(nonce) || typeof move?.change !== 'boolean') {
-      throw new Error('Invalid move');
-    }
-    const card = move.card;
-    const standard = defaultCards.find(item => item.id === card?.id);
-    if (standard) return { card: standard, change: move.change };
-    if (typeof card?.id !== 'string' || !/^custom-[a-z0-9-]{1,64}$/.test(card.id)) throw new Error('Invalid card');
-    return { card: makeCard(card, []), change: move.change };
-  }
-
-  function connect({ code, host, onWaiting, onOpen, onClose, onRound, onAdvance }) {
+  function connect({ code, host, onWaiting, onOpen, onClose }) {
     const room = prefix + code;
     const peer = host ? new Peer(room, { secure: true }) : new Peer({ secure: true });
+    // Messages that arrived before this side asked for them, and requests still waiting for a message.
+    const inbox = new Map();
+    const waiters = new Map();
     let channel;
     let closed = false;
-    let sequence = 1;
-    let state = {};
     let timer;
     let incoming = Promise.resolve();
 
@@ -71,47 +65,45 @@
       timer = setTimeout(() => end(message), 25000);
     }
 
-    function send(kind, fields = {}) {
-      if (closed) return;
-      channel.send({ kind, sequence, ...fields });
+    function send(kind, fields) {
+      if (!closed) channel.send({ kind, ...fields });
     }
 
-    function maybeReveal() {
-      if (!state.sent || !state.otherHash || state.revealed) return;
-      state.revealed = true;
-      timeout('相手の手を受信できませんでした。部屋を作り直してください。');
-      send('reveal', { payload: state.payload });
+    function deliver(slot, value) {
+      const resolve = waiters.get(slot);
+      if (resolve) {
+        waiters.delete(slot);
+        resolve(value);
+      } else if (inbox.has(slot) || inbox.size >= 24) {
+        throw new Error('Unexpected message');
+      } else {
+        inbox.set(slot, value);
+      }
     }
 
-    function maybeAdvance() {
-      if (!state.complete || !state.ready || !state.otherReady) return;
-      sequence += 1;
-      state = {};
-      onAdvance();
+    function expect(slot) {
+      if (inbox.has(slot)) {
+        const value = inbox.get(slot);
+        inbox.delete(slot);
+        return Promise.resolve(value);
+      }
+      if (waiters.has(slot)) return Promise.reject(new Error('Duplicate request'));
+      return new Promise(resolve => waiters.set(slot, resolve));
     }
 
-    async function receive(data) {
+    function receive(data) {
       if (closed) return;
       if (data?.kind === 'busy') {
         end('この部屋は対戦中です。別の部屋コードで参加してください。');
         return;
       }
-      if (data?.sequence !== sequence) throw new Error('Unexpected round');
-      if (data.kind === 'commit' && !state.otherHash && typeof data.hash === 'string' && /^[0-9a-f]{64}$/.test(data.hash)) {
-        state.otherHash = data.hash;
-        maybeReveal();
-      } else if (data.kind === 'reveal' && state.revealed && !state.complete && typeof data.payload === 'string' && data.payload.length <= 2048) {
-        const hash = await digest(data.payload);
-        if (closed) return;
-        if (hash !== state.otherHash) throw new Error('Move changed');
-        const other = unpack(data.payload, sequence);
-        const choices = host ? [state.choice, other] : [other, state.choice];
-        state.complete = true;
-        clearTimeout(timer);
-        onRound(choices);
-      } else if (data.kind === 'ready' && state.complete && !state.otherReady) {
-        state.otherReady = true;
-        maybeAdvance();
+      if (typeof data?.key !== 'string' || !keyPattern.test(data.key)) throw new Error('Invalid key');
+      if (data.kind === 'seal' && typeof data.hash === 'string' && /^[0-9a-f]{64}$/.test(data.hash)) {
+        deliver(`seal|${data.key}`, data.hash);
+      } else if (data.kind === 'open' && typeof data.payload === 'string' && data.payload.length <= sizeLimit) {
+        deliver(`open|${data.key}`, data.payload);
+      } else if (data.kind === 'swap' && Object.hasOwn(data, 'value') && JSON.stringify(data.value).length <= sizeLimit) {
+        deliver(`swap|${data.key}`, data.value);
       } else {
         throw new Error('Unexpected message');
       }
@@ -158,28 +150,26 @@
 
     return {
       stop,
-      async commit(choice) {
-        if (closed || state.choice) return;
-        state.choice = choice;
-        state.payload = JSON.stringify([sequence, hex(crypto.getRandomValues(new Uint8Array(16))), choice]);
-        try {
-          const hash = await digest(state.payload);
-          if (closed) return;
-          send('commit', { hash });
-          state.sent = true;
-          maybeReveal();
-        } catch {
-          end('選んだ手を送信できませんでした。部屋を作り直してください。');
-        }
+      // Commit to a value, then open it only after the other side has committed too.
+      async sealed(key, value) {
+        const payload = JSON.stringify([key, randomHex(), value]);
+        send('seal', { key, hash: await digest(payload) });
+        const otherHash = await expect(`seal|${key}`);
+        send('open', { key, payload });
+        timeout('相手のデータを受信できませんでした。部屋を作り直してください。');
+        const otherPayload = await expect(`open|${key}`);
+        clearTimeout(timer);
+        if (await digest(otherPayload) !== otherHash) throw new Error('Value changed');
+        const [otherKey, nonce, otherValue] = JSON.parse(otherPayload);
+        if (otherKey !== key || !/^[0-9a-f]{32}$/.test(nonce)) throw new Error('Invalid payload');
+        return otherValue;
       },
-      advance() {
-        if (closed || !state.complete || state.ready) return;
-        state.ready = true;
-        send('ready');
-        maybeAdvance();
+      swap(key, value) {
+        send('swap', { key, value });
+        return expect(`swap|${key}`);
       },
     };
   }
 
-  globalThis.TefudaOnline = { connect, parseCode, newCode };
+  globalThis.TefudaOnline = { connect, parseCode, newCode, digest, randomHex };
 })();
