@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e4">
   <title>手札工房</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=7">
   <script src="vendor/three.js" defer></script>
   <script src="vendor/peerjs.js" defer></script>
-  <script src="hand-pose.js?v=5" defer></script>
-  <script src="rules.js?v=4" defer></script>
-  <script src="hand-model.js?v=5" defer></script>
+  <script src="hand-pose.js?v=7" defer></script>
+  <script src="rules.js?v=7" defer></script>
+  <script src="hand-model.js?v=7" defer></script>
   <script src="hand-editor.js" defer></script>
-  <script src="online.js?v=4" defer></script>
-  <script src="game.js?v=4" defer></script>
+  <script src="online.js?v=7" defer></script>
+  <script src="game.js?v=7" defer></script>
 </head>
 <body>
   <div class="page">
@@ -74,15 +74,19 @@
     <h2 id="rules-title" tabindex="-1" autofocus>遊び方</h2>
     <p>『地雷グリコ』に登場する「自由律ジャンケン」のルールで遊びます。</p>
     <h3>1. 独自手をつくる</h3>
-    <p>グー・チョキ・パーのほかに、お互いが1つずつ「独自手」をつくります。3Dモデルの指を曲げて形を決め、グー・チョキ・パー・相手の独自手それぞれに対する勝ち・負け・あいこを決めます。</p>
-    <p>グー・チョキ・パーの少なくとも1つには負ける必要があります。</p>
+    <p>グー・チョキ・パーのほかに、お互いが1つずつ「独自手」をつくります。3Dモデルの指を曲げて形を決め、効果を次の3つで組み立てます。</p>
+    <ul>
+      <li><strong>弱点：</strong>グー・チョキ・パーから1つ選びます。弱点の手には必ず負けます。</li>
+      <li><strong>基本の相性：</strong>ほかの手それぞれに、勝ち・負け・あいこ・2勝分の勝ち・2勝分の負けを決めます。</li>
+      <li><strong>特殊ルール（4つまで）：</strong>「第3回以降」「リードしているとき」「相手が借りて出したとき」「連続で出したとき」などの条件と、そのときの結果を決めます。</li>
+    </ul>
     <h3>2. 形は公開、効果は秘密</h3>
     <p>独自手の形と名前はお互いに公開されます。効果を知っているのは持ち主と審判（このゲーム）だけです。</p>
     <h3>3. 5種類の手で勝負</h3>
     <p>グー・チョキ・パーと2つの独自手、合計5種類から1つを出します。<strong>相手の独自手も出せます。</strong>結果は審判が判定し、理由は明かされません。先に4勝した方の勝ちです。</p>
-    <p class="rules-example">たとえば相手の独自手をグーにぶつけて勝てば、「相手の独自手はグーに勝つ」と分かります。判明した効果は独自手ノートに記録されます。</p>
+    <p class="rules-example">たとえば相手の独自手をグーにぶつけて勝てば、「相手の独自手はグーに勝つ」と分かります。独自手が出た勝負の結果は、独自手ノートに記録されます。条件で結果が変わることもあるので、食い違いから特殊ルールを推理しましょう。</p>
     <h3>細かい判定</h3>
-    <p>同じ手どうしはあいこです。独自手どうしの勝負は、片方が「勝ち」、もう片方が「負け」と決めていたときだけ決着し、それ以外はあいこになります。</p>
+    <p>同じ手どうしはあいこです。独自手どうしの勝負は、片方が勝ち、もう片方が負けと決めていたときだけ決着し、それ以外はあいこになります。どちらかが「2勝分」なら2勝分が入ります。</p>
     <p>オンライン対戦では、お互いの効果を暗号化して先に預け、試合後に答え合わせをします。申告に食い違いがあれば表示されます。</p>
     <form method="dialog" class="dialog-actions">
       <button class="button primary">閉じる</button>
