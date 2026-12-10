@@ -73,11 +73,11 @@
   function hand(id) {
     const owner = ownerOf(id);
     if (owner < 0) return { ...standardHands[id], tone: id, owner: '基本の手' };
-    return { ...match.hands[owner], tone: 'custom', owner: `${names()[owner]}の独自手` };
+    return { ...match.hands[owner], tone: 'custom', owner: `${names()[owner]}のオリジナル` };
   }
 
   function targetLabel(target, owner) {
-    return target === 'rival' ? `${names()[1 - owner]}の独自手` : standardHands[target].name;
+    return target === 'rival' ? `${names()[1 - owner]}のオリジナル` : standardHands[target].name;
   }
 
   function start(mode, player, game = 1) {
@@ -173,13 +173,13 @@
       match.phase = 'unveil';
       render(true);
     } else if (match.mode === 'local') {
-      if (player === 0) pass('プレイヤー2に交代', 'プレイヤー1は独自手を決めました。端末を渡してください。', () => beginSetup(1, true));
+      if (player === 0) pass('プレイヤー2に交代', 'プレイヤー1の準備ができました。端末を渡してください。', () => beginSetup(1, true));
       else {
         match.phase = 'unveil';
         render(true);
       }
     } else {
-      wait('独自手を決めました', '相手が独自手を決めると、お互いの形を公開します。');
+      wait('準備できました', '相手の準備ができると、お互いの形を公開します。');
       onlineTask(async exchange => {
         match.salt = TefudaOnline.randomHex();
         match.hashes[player] = await TefudaOnline.digest(JSON.stringify([match.salt, design.effect]));
@@ -218,7 +218,7 @@
       match.choices[1] = cpuMove();
       finishRound(judge(match.choices, match.effects, match.history));
     } else {
-      wait('手を伏せました', '相手が手を選ぶと、審判の判定を表示します。');
+      wait('手を伏せました', '相手が手を選ぶと、結果を表示します。');
       onlineTask(async exchange => {
         const round = match.round;
         const other = await exchange('sealed', `move:${round}`, match.choices[player]);
@@ -319,7 +319,7 @@
     if (effect.rules.length) {
       const list = element('ol', 'rule-list');
       for (const rule of effect.rules) list.append(element('li', '', describeRule(rule)));
-      wrap.append(element('p', 'rule-heading', '特殊ルール（弱点以外で、上から優先）'), list);
+      wrap.append(element('p', 'rule-heading', '条件（上が優先。弱点がいちばん優先）'), list);
     }
     return wrap;
   }
@@ -333,7 +333,7 @@
       if (!seen[target].length) cell.append(element('span', 'outcome unknown', '？'));
       for (const { round, result, byOwner } of seen[target]) {
         const chip = element('span', `observation ${outcomeTone(result)}`, `第${round}回 ${outcomes[result]}`);
-        chip.title = byOwner ? '持ち主が出した' : '持ち主の相手が出した';
+        chip.title = byOwner ? '作った人が出した' : '借りた人が出した';
         if (!byOwner) chip.append(element('small', '', '借'));
         cell.append(chip);
       }
@@ -346,9 +346,9 @@
     const local = match.mode === 'local';
     const player = match.turn;
     const draft = match.draft;
-    stageHeading(local ? `${names()[player]}の独自手` : '独自手をつくる',
-      local ? '相手に画面を見せずに、独自手の形と効果を決めてください。'
-        : '形と名前は相手に公開されます。効果を知っているのは、あなたと審判だけです。');
+    stageHeading(local ? `${names()[player]}のオリジナル` : 'オリジナルをつくる',
+      local ? '相手に画面を見せずに、形と効果を決めてください。'
+        : '形と名前は相手に見えます。効果は秘密です。');
 
     const form = element('form', 'design-form');
     form.noValidate = true;
@@ -357,7 +357,7 @@
       submitDesign();
     });
 
-    const label = element('label', '', '独自手の名前');
+    const label = element('label', '', '名前');
     const name = element('input');
     name.id = label.htmlFor = 'design-name';
     name.maxLength = 16;
@@ -384,14 +384,14 @@
     poseField.append(preview, edit);
 
     const effects = element('fieldset', 'effect-fields');
-    effects.append(element('legend', '', '効果（審判にだけ伝わります）'));
-    const weakness = select('design-weakness', '必ず負ける手（弱点）',
+    effects.append(element('legend', '', '効果（相手には秘密）'));
+    const weakness = select('design-weakness', '弱点',
       Object.fromEntries(standardIds.map(id => [id, standardHands[id].name])), draft.effect.weakness, value => {
         draft.effect.weakness = value;
         render();
         byId('design-weakness').focus();
       });
-    effects.append(weakness, element('p', 'field-hint', '弱点の手には、特殊ルールに関係なく必ず負けます。'));
+    effects.append(weakness, element('p', 'field-hint', '弱点の手には必ず負けます。'));
     for (const target of targets) {
       const fixed = target === draft.effect.weakness;
       const row = select(`design-table-${target}`, `${targetLabel(target, player)}に`, outcomes,
@@ -402,12 +402,12 @@
     }
 
     const rules = element('fieldset', 'rule-fields');
-    rules.append(element('legend', '', `特殊ルール（${draft.effect.rules.length}/${ruleLimit}）`),
-      element('p', 'field-hint', '条件に当てはまると、上の表の代わりにこの結果になります。複数当てはまるときは上のルールが優先です。'));
+    rules.append(element('legend', '', `条件（${draft.effect.rules.length}/${ruleLimit}）`),
+      element('p', 'field-hint', '当てはまると、上の表の代わりにこの結果になります。上が優先です。'));
     draft.effect.rules.forEach((rule, index) => {
       const card = element('div', 'rule-card');
       const head = element('div', 'rule-card-head');
-      head.append(element('strong', '', `ルール${index + 1}`), button('text-button', '削除', () => {
+      head.append(element('strong', '', `条件${index + 1}`), button('text-button', '削除', () => {
         draft.effect.rules.splice(index, 1);
         render();
         byId('add-rule').focus();
@@ -419,7 +419,7 @@
       number.max = roundLimit;
       number.value = rule.roundNumber;
       number.hidden = rule.round === 'any';
-      number.setAttribute('aria-label', `ルール${index + 1}のn（ラウンド数）`);
+      number.setAttribute('aria-label', `条件${index + 1}の回数`);
       number.addEventListener('input', () => { rule.roundNumber = Number(number.value); });
       for (const [key, { label, options }] of Object.entries(conditions)) {
         const choices = key === 'against' ? { ...options, rival: targetLabel('rival', player) } : options;
@@ -435,7 +435,7 @@
       card.append(result);
       rules.append(card);
     });
-    const add = button('button secondary', '＋ 特殊ルールを追加', () => {
+    const add = button('button secondary', '＋ 条件を追加', () => {
       draft.effect.rules.push({ ...blankRule });
       render();
       byId(`rule-${draft.effect.rules.length - 1}-against`).focus();
@@ -444,14 +444,14 @@
     add.disabled = draft.effect.rules.length >= ruleLimit;
     rules.append(add);
 
-    const hint = element('p', 'field-hint', '独自手どうしの勝負は、お互いの効果が「勝ち」と「負け」で一致したときだけ決着し、食い違うとあいこになります。');
+    const hint = element('p', 'field-hint', 'オリジナルどうしの勝負は、片方が勝ち・もう片方が負けのときだけ決着します。');
     const note = element('p', 'form-message', match.formMessage);
     note.id = 'design-message';
     note.tabIndex = -1;
     note.dataset.error = 'true';
     note.setAttribute('role', 'status');
     note.hidden = !match.formMessage;
-    const submit = element('button', 'button primary design-submit', 'この独自手で決定');
+    const submit = element('button', 'button primary design-submit', 'これで決定');
     submit.type = 'submit';
     form.append(label, name, poseField, effects, rules, hint, note, submit);
     stage.append(form);
@@ -464,7 +464,7 @@
   }
 
   function renderUnveil() {
-    stageHeading('独自手の公開', 'お互いの独自手の形が公開されました。効果は持ち主しか知りません。勝敗から推理しましょう。');
+    stageHeading('オリジナル公開', 'お互いの形が公開されました。効果は勝敗から推理しましょう。');
     const faceoff = element('div', 'faceoff');
     for (const id of customIds) {
       const face = element('div', 'hand-card custom');
@@ -493,7 +493,7 @@
     function updateChoice() {
       for (const [id, node] of cardButtons) node.setAttribute('aria-pressed', String(match.selected === id));
       submit.disabled = !match.selected;
-      turnHelp.textContent = match.selected ? `「${hand(match.selected).name}」を出します。` : '出す手を選んでください。相手の独自手も出せます。';
+      turnHelp.textContent = match.selected ? `「${hand(match.selected).name}」を出します。` : '出す手を選んでください。相手のオリジナルも出せます。';
     }
 
     for (const id of handIds) {
@@ -512,7 +512,7 @@
     if (match.mode === 'local') {
       // Kept folded so the other player does not see it when the device changes hands.
       const secret = element('details', 'secret-effect');
-      secret.append(element('summary', '', '自分の独自手の効果を確認'), effectTable(player, match.effects[player]));
+      secret.append(element('summary', '', '自分の効果を見る'), effectTable(player, match.effects[player]));
       stage.append(secret);
     }
     updateChoice();
@@ -524,8 +524,8 @@
     if (ownerOf(a) < 0 && ownerOf(b) < 0) {
       return `${standardHands[hands[winner]].name}が${standardHands[hands[1 - winner]].name}に勝ちました。`;
     }
-    if (winner === null) return '審判の判定は、あいこでした。';
-    return points === 2 ? '審判が独自手の効果で判定しました。2勝分が入ります。' : '審判が独自手の効果で判定しました。';
+    if (winner === null) return 'あいこでした。';
+    return points === 2 ? 'オリジナルの効果で大勝ち。2点入ります。' : 'オリジナルの効果で決着しました。';
   }
 
   function renderReveal(result) {
@@ -558,7 +558,7 @@
       stage.append(answers);
     }
 
-    const next = button('button primary next-button', match.over ? 'もう一度遊ぶ' : '次のラウンド', () => {
+    const next = button('button primary next-button', match.over ? 'もう一度遊ぶ' : '次へ', () => {
       if (match.mode !== 'online') {
         advanceRound();
         return;
@@ -684,7 +684,7 @@
       arrow.setAttribute('aria-hidden', 'true');
       cycle.append(badge, arrow);
     }
-    cycle.append(element('span', 'type-badge custom', '＋ 独自手×2'));
+    cycle.append(element('span', 'type-badge custom', '＋ オリジナル×2'));
   }
 
   function renderScores() {
@@ -695,11 +695,11 @@
       const identity = element('div', 'score-identity');
       identity.append(element('p', 'score-name', name));
       const own = match.hands[player];
-      identity.append(element('p', 'score-charge', own ? `独自手「${own.name}」` : '独自手を準備中'));
+      identity.append(element('p', 'score-charge', own ? `「${own.name}」` : '準備中'));
       side.classList.toggle('active', ['select', 'setup'].includes(match.phase) && player === match.turn);
       const points = element('div', 'score-points');
       points.setAttribute('role', 'img');
-      points.setAttribute('aria-label', `${match.scores[player]}勝`);
+      points.setAttribute('aria-label', `${match.scores[player]}点`);
       for (let i = 0; i < winScore; i += 1) {
         const point = element('span', i < match.scores[player] ? 'point filled' : 'point');
         point.setAttribute('aria-hidden', 'true');
@@ -723,7 +723,7 @@
     for (let index = match.history.length - 1; index >= 0; index -= 1) {
       const result = match.history[index];
       const row = element('li');
-      const outcome = result.winner === null ? 'あいこ' : `${players[result.winner]}の勝ち${result.points === 2 ? '（2勝分）' : ''}`;
+      const outcome = result.winner === null ? 'あいこ' : `${players[result.winner]}の勝ち${result.points === 2 ? '（2点）' : ''}`;
       row.append(element('span', 'history-round', `第${index + 1}回`), element('strong', '', outcome),
         element('span', 'history-played', result.hands.map(id => hand(id).name).join(' 対 ')));
       history.append(row);
@@ -734,7 +734,7 @@
     const notebook = byId('notebook');
     notebook.replaceChildren();
     if (!match.hands.every(Boolean)) {
-      notebook.append(element('p', 'notebook-empty', 'お互いの独自手が決まると、ここに自分の効果と、相手の独自手が出た勝負の結果が記録されます。'));
+      notebook.append(element('p', 'notebook-empty', 'お互いのオリジナルが決まると、ここに効果と結果が記録されます。'));
       return;
     }
     customIds.forEach((id, owner) => {
@@ -757,7 +757,7 @@
     const online = match.mode === 'online';
     const lobby = online && match.player === undefined;
     byId('round-count').textContent = lobby ? 'オンライン対戦'
-      : ['setup', 'unveil'].includes(match.phase) || (match.phase === 'pass' && !match.hands[1]) ? '独自手の準備' : `第${match.round}ラウンド`;
+      : ['setup', 'unveil'].includes(match.phase) || (match.phase === 'pass' && !match.hands[1]) ? '準備中' : `第${match.round}回`;
     byId('restart').textContent = online ? '部屋を出る' : '試合をやり直す';
     byId('restart').disabled = online ? !session && match.phase === 'lobby' : !progress();
     byId('scoreboard').hidden = lobby;
@@ -814,7 +814,7 @@
       else confirm('部屋を出る？', '接続を終了して、部屋コードの入力画面に戻ります。', '部屋を出る', () => leaveOnline());
       return;
     }
-    confirm('試合をやり直す？', '得点をリセットして、独自手づくりからやり直します。', 'やり直す', () => {
+    confirm('試合をやり直す？', '得点をリセットして、最初からやり直します。', 'やり直す', () => {
       start(match.mode);
       stage.querySelector('.stage-heading').focus();
     });

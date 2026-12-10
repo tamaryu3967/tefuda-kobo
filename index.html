@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e4">
-  <title>手札工房</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <title>自由律じゃんけん</title>
+  <link rel="stylesheet" href="style.css?v=8">
   <script src="vendor/three.js" defer></script>
   <script src="vendor/peerjs.js" defer></script>
-  <script src="hand-pose.js?v=7" defer></script>
-  <script src="rules.js?v=7" defer></script>
-  <script src="hand-model.js?v=7" defer></script>
+  <script src="hand-pose.js?v=8" defer></script>
+  <script src="rules.js?v=8" defer></script>
+  <script src="hand-model.js?v=8" defer></script>
   <script src="hand-editor.js" defer></script>
-  <script src="online.js?v=7" defer></script>
-  <script src="game.js?v=7" defer></script>
+  <script src="online.js?v=8" defer></script>
+  <script src="game.js?v=8" defer></script>
 </head>
 <body>
   <div class="page">
@@ -21,8 +21,8 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
         <div>
-          <h1>手札工房</h1>
-          <p>独自手をつくって推理する、自由律じゃんけん。</p>
+          <h1>自由律じゃんけん</h1>
+          <p>自分だけの手をつくって戦う。</p>
         </div>
       </div>
       <div class="mode" role="group" aria-label="対戦モード">
@@ -37,8 +37,8 @@
         <section class="arena" aria-label="対戦台">
           <header class="arena-top">
             <div class="arena-meta">
-              <p id="round-count">第1ラウンド</p>
-              <p>4勝先取</p>
+              <p id="round-count">第1回</p>
+              <p>4点先取</p>
             </div>
             <button class="rules-button" id="rules-button" type="button" aria-haspopup="dialog">遊び方</button>
           </header>
@@ -46,7 +46,7 @@
           <div class="scoreboard" id="scoreboard" role="group" aria-label="得点"></div>
 
           <div class="table-surface">
-            <div class="cycle" id="cycle" role="group" aria-label="グーはチョキに、チョキはパーに、パーはグーに勝つ。ほかに独自手が2つ"></div>
+            <div class="cycle" id="cycle" role="group" aria-label="グーはチョキに、チョキはパーに、パーはグーに勝つ。ほかにオリジナルの手が2つ"></div>
             <div id="stage"></div>
           </div>
         </section>
@@ -61,8 +61,8 @@
         <div class="workshop-heading">
           <span class="workshop-icon" aria-hidden="true">？</span>
           <div>
-            <h2 id="notebook-title">独自手ノート</h2>
-            <p>効果は持ち主しか知りません。勝敗から推理しよう。</p>
+            <h2 id="notebook-title">メモ</h2>
+            <p>勝敗から相手の効果を推理しよう。</p>
           </div>
         </div>
         <div id="notebook"></div>
@@ -72,22 +72,22 @@
 
   <dialog class="rules-dialog" id="rules-dialog" aria-labelledby="rules-title">
     <h2 id="rules-title" tabindex="-1" autofocus>遊び方</h2>
-    <p>『地雷グリコ』に登場する「自由律ジャンケン」のルールで遊びます。</p>
-    <h3>1. 独自手をつくる</h3>
-    <p>グー・チョキ・パーのほかに、お互いが1つずつ「独自手」をつくります。3Dモデルの指を曲げて形を決め、効果を次の3つで組み立てます。</p>
+    <p>『地雷グリコ』の「自由律ジャンケン」です。</p>
+    <h3>1. オリジナルの手をつくる</h3>
+    <p>グー・チョキ・パーに加えて、お互い1つずつ手をつくります。形は3Dモデルで決め、効果を決めます。</p>
     <ul>
-      <li><strong>弱点：</strong>グー・チョキ・パーから1つ選びます。弱点の手には必ず負けます。</li>
-      <li><strong>基本の相性：</strong>ほかの手それぞれに、勝ち・負け・あいこ・2勝分の勝ち・2勝分の負けを決めます。</li>
-      <li><strong>特殊ルール（4つまで）：</strong>「第3回以降」「リードしているとき」「相手が借りて出したとき」「連続で出したとき」などの条件と、そのときの結果を決めます。</li>
+      <li><strong>弱点：</strong>グー・チョキ・パーのどれか1つには必ず負けます。</li>
+      <li><strong>勝ち負け：</strong>ほかの手に対して、勝ち・負け・あいこ・大勝ち・大負けを選びます。大勝ち・大負けは2点です。</li>
+      <li><strong>条件：</strong>「第3回以降」「リード中」「借りた人が出した」などのときだけ結果を変えられます（4つまで）。</li>
     </ul>
     <h3>2. 形は公開、効果は秘密</h3>
-    <p>独自手の形と名前はお互いに公開されます。効果を知っているのは持ち主と審判（このゲーム）だけです。</p>
+    <p>形と名前はお互いに見えますが、効果は作った人しか知りません。</p>
     <h3>3. 5種類の手で勝負</h3>
-    <p>グー・チョキ・パーと2つの独自手、合計5種類から1つを出します。<strong>相手の独自手も出せます。</strong>結果は審判が判定し、理由は明かされません。先に4勝した方の勝ちです。</p>
-    <p class="rules-example">たとえば相手の独自手をグーにぶつけて勝てば、「相手の独自手はグーに勝つ」と分かります。独自手が出た勝負の結果は、独自手ノートに記録されます。条件で結果が変わることもあるので、食い違いから特殊ルールを推理しましょう。</p>
+    <p>グー・チョキ・パーと2つのオリジナルから1つ出します。<strong>相手のオリジナルも出せます。</strong>先に4点取った方の勝ちです。</p>
+    <p class="rules-example">結果はメモに残ります。どの手に勝ったか負けたかから、相手の効果を推理しましょう。</p>
     <h3>細かい判定</h3>
-    <p>同じ手どうしはあいこです。独自手どうしの勝負は、片方が勝ち、もう片方が負けと決めていたときだけ決着し、それ以外はあいこになります。どちらかが「2勝分」なら2勝分が入ります。</p>
-    <p>オンライン対戦では、お互いの効果を暗号化して先に預け、試合後に答え合わせをします。申告に食い違いがあれば表示されます。</p>
+    <p>同じ手どうしはあいこ。オリジナルどうしは、片方が勝ち・もう片方が負けのときだけ決着します。</p>
+    <p>オンライン対戦では、効果を暗号化して先に預け、試合後に答え合わせをします。</p>
     <form method="dialog" class="dialog-actions">
       <button class="button primary">閉じる</button>
     </form>

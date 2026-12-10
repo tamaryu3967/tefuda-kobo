@@ -12,7 +12,7 @@
   // custom0 belongs to player 1 (or the online host), custom1 to player 2.
   const customIds = ['custom0', 'custom1'];
   const handIds = [...standardIds, ...customIds];
-  const outcomes = { win: '勝ち', lose: '負け', draw: 'あいこ', win2: '2勝分の勝ち', lose2: '2勝分の負け' };
+  const outcomes = { win: '勝ち', lose: '負け', draw: 'あいこ', win2: '大勝ち（2点）', lose2: '大負け（2点）' };
   const outcomeSign = { win: 1, win2: 1, draw: 0, lose: -1, lose2: -1 };
   // What a custom hand's effect is declared against; rival is the opponent's custom hand.
   const targets = [...standardIds, 'rival'];
@@ -22,12 +22,12 @@
 
   // Conditions of a special rule. Every condition set to "any" always matches.
   const conditions = {
-    against: { label: '相手の手', options: { any: '指定なし', rock: 'グー', scissors: 'チョキ', paper: 'パー', rival: '相手の独自手' } },
-    player: { label: '出した人', options: { any: '指定なし', owner: '持ち主', rival: '持ち主の相手' } },
-    round: { label: 'ラウンド', options: { any: '指定なし', from: '第n回以降', until: '第n回まで' } },
-    standing: { label: '出した人の得点', options: { any: '指定なし', ahead: 'リードしている', behind: '負けている', tied: '同点' } },
-    uses: { label: 'この独自手', options: { any: '指定なし', first: '初めて出されたとき', again: '2回目以降' } },
-    repeat: { label: '連続', options: { any: '指定なし', same: '出した人が前回も同じ手' } },
+    against: { label: '相手の手', options: { any: '指定なし', rock: 'グー', scissors: 'チョキ', paper: 'パー', rival: '相手のオリジナル' } },
+    player: { label: '出した人', options: { any: '指定なし', owner: '作った人', rival: '借りた人' } },
+    round: { label: '回', options: { any: '指定なし', from: '第n回以降', until: '第n回まで' } },
+    standing: { label: '得点', options: { any: '指定なし', ahead: 'リード中', behind: '負け中', tied: '同点' } },
+    uses: { label: '登場', options: { any: '指定なし', first: '初登場', again: '2回目以降の登場' } },
+    repeat: { label: '連続', options: { any: '指定なし', same: '2回連続で出した' } },
   };
 
   // Finger masks (thumb → little finger) for the CPU's custom hands.
@@ -57,7 +57,7 @@
 
   function makeHand(input) {
     const name = normalizeText(input?.name);
-    if (!name || name.length > 16) throw new Error('独自手の名前を1〜16文字で入力してください。');
+    if (!name || name.length > 16) throw new Error('名前を1〜16文字で入力してください。');
     return { name, pose: normalizePose(input.pose) };
   }
 
@@ -69,27 +69,27 @@
         throw new Error(`${standardHands[id].name}と見分けがつかない形です。指の形を変えてください。`);
       }
     }
-    if (rival && sameName(hand.name, rival.name)) throw new Error('相手の独自手とは別の名前をつけてください。');
-    if (rival && similarPose(hand.pose, rival.pose)) throw new Error('相手の独自手と見分けがつかない形です。指の形を変えてください。');
+    if (rival && sameName(hand.name, rival.name)) throw new Error('相手のオリジナルとは別の名前をつけてください。');
+    if (rival && similarPose(hand.pose, rival.pose)) throw new Error('相手のオリジナルと見分けがつかない形です。指の形を変えてください。');
   }
 
   function makeRule(input) {
     const rule = {};
     for (const [key, { options }] of Object.entries(conditions)) {
-      if (!Object.hasOwn(options, input?.[key])) throw new Error('特殊ルールの条件を選び直してください。');
+      if (!Object.hasOwn(options, input?.[key])) throw new Error('条件を選び直してください。');
       rule[key] = input[key];
     }
     rule.roundNumber = rule.round === 'any' ? 1 : Number(input.roundNumber);
     if (!Number.isInteger(rule.roundNumber) || rule.roundNumber < 1 || rule.roundNumber > roundLimit) {
-      throw new Error(`特殊ルールのラウンドは1〜${roundLimit}で指定してください。`);
+      throw new Error(`条件の回数は1〜${roundLimit}で指定してください。`);
     }
-    if (!Object.hasOwn(outcomes, input.result)) throw new Error('特殊ルールの結果を選んでください。');
+    if (!Object.hasOwn(outcomes, input.result)) throw new Error('条件の結果を選んでください。');
     rule.result = input.result;
     return rule;
   }
 
   function makeEffect(input) {
-    if (!standardIds.includes(input?.weakness)) throw new Error('必ず負ける手（弱点）をグー・チョキ・パーから選んでください。');
+    if (!standardIds.includes(input?.weakness)) throw new Error('弱点をグー・チョキ・パーから選んでください。');
     const table = {};
     for (const target of targets) {
       const value = target === input.weakness ? 'lose' : input.table?.[target];
@@ -97,7 +97,7 @@
       table[target] = value;
     }
     const rules = Array.isArray(input.rules) ? input.rules : [];
-    if (rules.length > ruleLimit) throw new Error(`特殊ルールは${ruleLimit}つまでです。`);
+    if (rules.length > ruleLimit) throw new Error(`条件は${ruleLimit}つまでです。`);
     return { weakness: input.weakness, table, rules: rules.map(makeRule) };
   }
 
@@ -196,10 +196,10 @@
 
   function describeRule(rule) {
     const parts = [];
-    for (const [key, { label, options }] of Object.entries(conditions)) {
+    for (const [key, { options }] of Object.entries(conditions)) {
       if (rule[key] === 'any') continue;
       const text = options[rule[key]].replace('n', rule.roundNumber);
-      parts.push(key === 'round' || key === 'repeat' ? text : key === 'standing' ? `出した人が${text}` : `${label}が${text}`);
+      parts.push(key === 'against' ? `${text}に` : key === 'player' ? `${text}が出した` : key === 'standing' ? `出した人が${text}` : text);
     }
     return `${parts.length ? parts.join('、') : 'いつでも'} → ${outcomes[rule.result]}`;
   }
