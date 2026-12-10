@@ -50,7 +50,7 @@ button:disabled { cursor: default; }
 }
 
 .brand { display: flex; gap: 19px; align-items: center; min-width: 0; }
-.brand h1 { font-size: clamp(2.35rem, 5vw, 4rem); line-height: 1.08; letter-spacing: -.055em; margin: 0; font-weight: 900; }
+.brand h1 { font-size: clamp(1.9rem, 8vw, 4rem); line-height: 1.08; letter-spacing: -.055em; margin: 0; font-weight: 900; }
 .brand p { margin: 9px 0 0; font-size: .91rem; color: var(--muted); }
 
 .brand-mark {
@@ -263,24 +263,22 @@ dialog p { font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
 .select-field label { margin-bottom: 3px; }
 .effect-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; gap: 8px; margin: 0; padding: 5px 0; border-top: 1px solid #ede5f0; }
 .effect-row label { margin: 0; overflow-wrap: anywhere; }
-.rule-fields { margin: 14px 0 0; padding-top: 10px; border-top: 1.5px solid var(--line); }
-.rule-fields legend, .effect-fields legend { font-size: .9rem; font-weight: 900; margin-bottom: 4px; }
-.rule-card { padding: 6px 10px 4px; border: 1px solid #b8aac9; border-radius: 11px; background: #fbf6ff; margin-bottom: 9px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
-.rule-card-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
-.rule-card .select-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; gap: 3px 8px; margin-bottom: 5px; }
-.rule-card .select-field label { margin: 0; font-size: .78rem; }
-.rule-card .round-number { grid-column: 2; margin: 0; }
-.rule-card .rule-result { grid-column: 1 / -1; padding-top: 6px; border-top: 1px dashed #c9bad8; }
-#add-rule { width: 100%; }
-.effect-summary .rule-heading { margin: 10px 0 2px; font-size: .78rem; font-weight: 900; }
-.rule-list { margin: 0; padding-left: 1.3rem; font-size: .78rem; line-height: 1.6; overflow-wrap: anywhere; }
 .observations { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
 .observation { padding: 1px 6px; border-radius: 6px; font-size: .72rem; font-weight: 800; white-space: nowrap; }
 .observation.win { background: var(--scissors-light); color: var(--scissors); }
 .observation.lose { background: var(--rock-light); color: var(--rock); }
 .observation.draw { background: var(--paper-light); color: var(--paper-type); }
 .observation small { margin-left: 3px; font-size: .65rem; opacity: .8; }
-.design-submit { width: 100%; margin-top: 4px; }
+.effect-fields legend { font-size: .9rem; font-weight: 900; margin-bottom: 4px; }
+.design-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin-top: 4px; }
+.library { margin: 0 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: #fbf6ff; }
+.library summary { font-size: .9rem; font-weight: 900; cursor: pointer; min-height: 32px; }
+.library-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.library-list li { display: flex; align-items: center; gap: 4px; }
+.library-load { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 2px 8px; border: 1px solid #d8cce2; border-radius: 9px; background: var(--white); color: var(--ink); font-weight: 800; text-align: left; overflow-wrap: anywhere; }
+.library-load:hover { border-color: #806599; }
+.library-load .card-sculpture { width: 38px; height: 38px; flex: none; }
+button.hand-card:disabled { opacity: .45; cursor: not-allowed; }
 .deck .hand-owner { margin-top: auto; }
 
 .effect-table { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; margin: 0; font-size: .82rem; }
@@ -338,7 +336,6 @@ dialog p { font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
   .stage-hint { margin-bottom: 13px; }
   .workshop { padding: 14px; }
   .pose-dialog { padding: 12px; }
-  .rule-card { grid-template-columns: minmax(0, 1fr); }
   .pose-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .pose-view canvas { height: clamp(186px, 34dvh, 270px); }
 }

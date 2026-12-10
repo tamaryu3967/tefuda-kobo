@@ -2,8 +2,8 @@
   'use strict';
 
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const prefix = 'tefuda-kobo-v3-';
-  const protocol = 'tefuda-kobo/3';
+  const prefix = 'tefuda-kobo-v4-';
+  const protocol = 'tefuda-kobo/4';
   const keyPattern = /^[a-z]+(:[0-9]{1,4}){1,2}$/;
   const sizeLimit = 4096;
 

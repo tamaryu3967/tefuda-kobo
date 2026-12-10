@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e4">
   <title>じゆうじゃんけん</title>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
   <script src="vendor/three.js" defer></script>
   <script src="vendor/peerjs.js" defer></script>
-  <script src="hand-pose.js?v=9" defer></script>
-  <script src="rules.js?v=9" defer></script>
-  <script src="hand-model.js?v=9" defer></script>
+  <script src="hand-pose.js?v=10" defer></script>
+  <script src="rules.js?v=10" defer></script>
+  <script src="hand-model.js?v=10" defer></script>
   <script src="hand-editor.js" defer></script>
-  <script src="online.js?v=9" defer></script>
-  <script src="game.js?v=9" defer></script>
+  <script src="online.js?v=10" defer></script>
+  <script src="game.js?v=10" defer></script>
 </head>
 <body>
   <div class="page">
@@ -37,8 +37,8 @@
         <section class="arena" aria-label="対戦台">
           <header class="arena-top">
             <div class="arena-meta">
-              <p id="round-count">第1回</p>
-              <p>4点先取</p>
+              <p id="round-count">第1回 / 全4回</p>
+              <p>独自手は2回まで</p>
             </div>
             <button class="rules-button" id="rules-button" type="button" aria-haspopup="dialog">遊び方</button>
           </header>
@@ -78,19 +78,20 @@
     <h2 id="rules-title" tabindex="-1" autofocus>遊び方</h2>
     <p>『地雷グリコ』の「自由律ジャンケン」をもとにした、ファンメイドの非公式ゲームです。</p>
     <h3>1. 独自手をつくる</h3>
-    <p>グー・チョキ・パーに加えて、お互い1つずつ手をつくります。形は3Dモデルで決め、効果を決めます。</p>
+    <p>グー・チョキ・パーに加えて、お互い1つずつ独自手をつくります。形は3Dモデルで決め、グー・チョキ・パーそれぞれに勝ち・負け・あいこを決めます。</p>
     <ul>
-      <li><strong>弱点：</strong>グー・チョキ・パーのどれか1つには必ず負けます。</li>
-      <li><strong>勝ち負け：</strong>ほかの手に対して、勝ち・負け・あいこ・大勝ち・大負けを選びます。大勝ち・大負けは2点です。</li>
-      <li><strong>条件：</strong>「第3回以降」「リード中」「借りた人が出した」などのときだけ結果を変えられます（4つまで）。</li>
+      <li>1つ以上の手には負けます。</li>
+      <li>勝ちの数は負けの数以下にします（グー・チョキ・パーより強くはなりません）。</li>
+      <li>相手の独自手と当たったときは、グー・チョキ・パーのどれとして勝負するかを決めておきます。</li>
     </ul>
     <h3>2. 形は公開、効果は秘密</h3>
     <p>形と名前はお互いに見えますが、効果は作った人しか知りません。</p>
-    <h3>3. 5種類の手で勝負</h3>
-    <p>グー・チョキ・パーと2つの独自手から1つ出します。<strong>相手の独自手も出せます。</strong>先に4点取った方の勝ちです。</p>
+    <h3>3. 4回勝負</h3>
+    <p>グー・チョキ・パーと2つの独自手から1つ出します。<strong>相手の独自手も出せます。</strong>ただし独自手は、自分のものと相手のものを合わせて1試合2回までです。</p>
+    <p>じゃんけんを4回して、勝った回数が多い方の勝利です。あいこも1回に数えます。</p>
     <p class="rules-example">結果はメモに残ります。どの手に勝ったか負けたかから、相手の効果を推理しましょう。</p>
     <h3>細かい判定</h3>
-    <p>同じ手どうしはあいこ。独自手どうしは、片方が勝ち・もう片方が負けのときだけ決着します。</p>
+    <p>同じ手どうしはあいこ。独自手どうしは、お互いが決めておいたグー・チョキ・パーとして勝負します。</p>
     <p>オンライン対戦では、効果を暗号化して先に預け、試合後に答え合わせをします。</p>
     <form method="dialog" class="dialog-actions">
       <button class="button primary">閉じる</button>

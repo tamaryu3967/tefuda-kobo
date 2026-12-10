@@ -2,12 +2,15 @@
   'use strict';
 
   const {
-    standardIds, standardHands, customIds, handIds, outcomes, outcomeSign, targets, winScore, ruleLimit, roundLimit,
-    conditions, cpuDesigns, makeHand, checkDistinct, makeEffect, ownerOf, contextOf, claimFor, claimNeeded, resolve, judge,
-    cpuDesign, cpuMove, describeRule,
+    standardIds, standardHands, customIds, handIds, outcomes, outcomeSign, roundLimit, customLimit, cpuDesigns,
+    makeHand, checkDistinct, makeEffect, ownerOf, customUses, canPlay, claimFor, claimValid, resolve, judge, winsOf,
+    cpuDesign, cpuMove,
   } = TefudaRules;
   const { thumbnail } = TefudaHandModel;
-  const designKey = 'tefuda-kobo.design.v2';
+  const libraryKey = 'tefuda-kobo.hands.v1';
+  const libraryLimit = 12;
+  // What a custom hand is played against; rival is the other custom hand.
+  const targets = [...standardIds, 'rival'];
   const byId = id => document.getElementById(id);
   const stage = byId('stage');
   const cycle = byId('cycle');
@@ -16,10 +19,9 @@
   const defaultDesign = {
     name: '',
     pose: cpuDesigns[1].pose,
-    effect: { weakness: 'scissors', table: { rock: 'win', scissors: 'lose', paper: 'draw', rival: 'draw' }, rules: [] },
+    effect: { table: { rock: 'win', scissors: 'lose', paper: 'draw' }, as: 'rock' },
   };
-  const blankRule = { ...Object.fromEntries(Object.keys(conditions).map(key => [key, 'any'])), roundNumber: 3, result: 'win' };
-  let savedDesign = defaultDesign;
+  let library = [];
   let confirmAction;
   let match;
   let session;
@@ -27,10 +29,30 @@
   let onlineMessage = '';
 
   try {
-    const saved = JSON.parse(localStorage.getItem(designKey));
-    if (saved) savedDesign = { ...makeHand(saved), effect: makeEffect(saved.effect) };
+    const saved = JSON.parse(localStorage.getItem(libraryKey));
+    for (const item of Array.isArray(saved) ? saved : []) {
+      try {
+        library.push({ ...makeHand(item), effect: makeEffect(item.effect) });
+      } catch {
+        // Skip entries that no longer follow the rules.
+      }
+    }
   } catch {
-    // Start from the default design when nothing valid is stored.
+    // Start with an empty list when nothing valid is stored.
+  }
+
+  function storeLibrary() {
+    try {
+      localStorage.setItem(libraryKey, JSON.stringify(library));
+    } catch {
+      // The list is only kept for this page when storage is unavailable.
+    }
+  }
+
+  // Puts the design at the top of the saved list, replacing any older hand with the same name.
+  function saveDesign(design) {
+    library = [design, ...library.filter(item => item.name !== design.name)].slice(0, libraryLimit);
+    storeLibrary();
   }
 
   function element(tag, className, content) {
@@ -82,7 +104,7 @@
 
   function start(mode, player, game = 1) {
     match = {
-      mode, player, game, round: 1, scores: [0, 0], history: [],
+      mode, player, game, round: 1, history: [],
       hands: [null, null], effects: [null, null], hashes: [null, null], salt: null, honest: true, over: false,
     };
     if (mode === 'online' && player === undefined) {
@@ -97,9 +119,10 @@
     const own = viewer();
     match.phase = 'setup';
     match.turn = own ?? turn;
-    const base = own === null ? defaultDesign : savedDesign;
-    match.draft = { name: base.name, pose: base.pose, effect: structuredClone(base.effect) };
+    const base = own === null || !library.length ? defaultDesign : library[0];
+    match.draft = structuredClone(base);
     match.formMessage = '';
+    match.formError = false;
     render(focus);
   }
 
@@ -149,6 +172,7 @@
       checkDistinct(design.hand, rival);
     } catch (error) {
       match.formMessage = error.message;
+      match.formError = true;
       render();
       byId('design-message').focus();
       return;
@@ -157,14 +181,8 @@
     match.effects[player] = design.effect;
     match.draft = null;
 
-    if (viewer() !== null) {
-      savedDesign = { ...design.hand, effect: design.effect };
-      try {
-        localStorage.setItem(designKey, JSON.stringify(savedDesign));
-      } catch {
-        // The design is only remembered for this page when storage is unavailable.
-      }
-    }
+    // Two players share the screen in local mode, so there only an explicit save keeps the design.
+    if (viewer() !== null) saveDesign({ ...design.hand, effect: design.effect });
 
     if (match.mode === 'cpu') {
       const cpu = cpuDesign(design.hand);
@@ -213,24 +231,23 @@
         match.phase = 'select';
         render(true);
       });
-      else finishRound(judge(match.choices, match.effects, match.history));
+      else finishRound(judge(match.choices, match.effects));
     } else if (match.mode === 'cpu') {
-      match.choices[1] = cpuMove();
-      finishRound(judge(match.choices, match.effects, match.history));
+      match.choices[1] = cpuMove(match.history);
+      finishRound(judge(match.choices, match.effects));
     } else {
       wait('手を伏せました', '相手が手を選ぶと、結果を表示します。');
       onlineTask(async exchange => {
         const round = match.round;
         const other = await exchange('sealed', `move:${round}`, match.choices[player]);
-        if (!handIds.includes(other)) throw new Error('Invalid move');
+        if (!handIds.includes(other) || !canPlay(match.history, 1 - player, other)) throw new Error('Invalid move');
         const hands = player === 0 ? [match.choices[0], other] : [other, match.choices[1]];
         const claims = [null, null];
-        claims[player] = claimFor(player, match.effects[player], hands, contextOf(match.history));
+        claims[player] = claimFor(player, match.effects[player], hands);
         claims[1 - player] = await exchange('swap', `claim:${round}`, claims[player]);
-        const expected = claimNeeded(1 - player, hands);
-        if (expected ? !Object.hasOwn(outcomes, claims[1 - player]) : claims[1 - player] !== null) throw new Error('Invalid claim');
+        if (!claimValid(1 - player, hands, claims[1 - player])) throw new Error('Invalid claim');
         const result = { hands, claims, ...resolve(hands, claims) };
-        if (result.winner !== null && match.scores[result.winner] + result.points >= winScore) {
+        if (round >= roundLimit) {
           // The match is over, so both sides prove their effects matched what they declared.
           const proof = await exchange('swap', 'proof', { salt: match.salt, effect: match.effects[player] });
           await checkProof(proof, [...match.history, result]);
@@ -246,14 +263,12 @@
     const salt = typeof proof?.salt === 'string' && /^[0-9a-f]{32}$/.test(proof.salt) ? proof.salt : '';
     const hash = await TefudaOnline.digest(JSON.stringify([salt, effect]));
     match.effects[other] = effect;
-    match.honest = hash === match.hashes[other] && rounds.every(({ hands, claims }, index) => (
-      claimFor(other, effect, hands, contextOf(rounds.slice(0, index))) === claims[other]));
+    match.honest = hash === match.hashes[other] && rounds.every(({ hands, claims }) => claimFor(other, effect, hands) === claims[other]);
   }
 
   function finishRound(result) {
-    if (result.winner !== null) match.scores[result.winner] += result.points;
     match.history.push(result);
-    match.over = match.scores.some(points => points >= winScore);
+    match.over = match.history.length >= roundLimit;
     match.phase = 'reveal';
     render(true);
   }
@@ -272,12 +287,12 @@
   function observations(owner) {
     const seen = Object.fromEntries(targets.map(target => [target, []]));
     const id = customIds[owner];
-    match.history.forEach(({ hands, winner, points }, index) => {
+    match.history.forEach(({ hands, winner }, index) => {
       const side = hands.indexOf(id);
       if (side < 0 || hands[0] === hands[1]) return;
       const other = hands[1 - side];
       const target = ownerOf(other) >= 0 ? 'rival' : other;
-      const result = winner === null ? 'draw' : (winner === side ? 'win' : 'lose') + (points === 2 ? '2' : '');
+      const result = winner === null ? 'draw' : winner === side ? 'win' : 'lose';
       seen[target].push({ round: index + 1, result, byOwner: side === owner });
     });
     return seen;
@@ -307,21 +322,13 @@
 
   // The full effect, for its owner or after the match.
   function effectTable(owner, effect) {
-    const wrap = element('div', 'effect-summary');
     const table = element('dl', 'effect-table');
-    for (const target of targets) {
-      const value = effect.table[target];
-      const cell = element('dd', `outcome ${outcomeTone(value)}`, outcomes[value]);
-      if (target === effect.weakness) cell.append(element('small', '', '弱点'));
-      table.append(element('dt', '', `${targetLabel(target, owner)}に`), cell);
+    for (const id of standardIds) {
+      const value = effect.table[id];
+      table.append(element('dt', '', `${targetLabel(id, owner)}に`), element('dd', `outcome ${outcomeTone(value)}`, outcomes[value]));
     }
-    wrap.append(table);
-    if (effect.rules.length) {
-      const list = element('ol', 'rule-list');
-      for (const rule of effect.rules) list.append(element('li', '', describeRule(rule)));
-      wrap.append(element('p', 'rule-heading', '条件（上が優先。弱点がいちばん優先）'), list);
-    }
-    return wrap;
+    table.append(element('dt', '', `${targetLabel('rival', owner)}に`), element('dd', 'outcome draw', `${standardHands[effect.as].name}として勝負`));
+    return table;
   }
 
   // What has been seen of a hand whose effect is still secret.
@@ -340,6 +347,40 @@
       table.append(element('dt', '', `${targetLabel(target, owner)}に`), cell);
     }
     return table;
+  }
+
+  // Saved hands that can be loaded into the form.
+  function libraryList(draft) {
+    const wrap = element('details', 'library');
+    wrap.open = true;
+    wrap.append(element('summary', '', `保存した手（${library.length}）`));
+    const list = element('ul', 'library-list');
+    library.forEach((item, index) => {
+      const row = element('li');
+      const model = thumbnail(item.pose);
+      const portrait = element('span', 'card-sculpture custom');
+      portrait.setAttribute('aria-hidden', 'true');
+      if (model) portrait.append(model);
+      const load = button('library-load', undefined, () => {
+        Object.assign(draft, structuredClone(item));
+        match.formMessage = `「${item.name}」を呼び出しました。`;
+        match.formError = false;
+        render();
+        byId('design-name').focus();
+      });
+      load.append(portrait, element('span', '', item.name));
+      const remove = button('text-button', '削除', () => {
+        library.splice(index, 1);
+        storeLibrary();
+        render();
+        stage.querySelector('.stage-heading').focus();
+      });
+      remove.setAttribute('aria-label', `「${item.name}」を削除`);
+      row.append(load, remove);
+      list.append(row);
+    });
+    wrap.append(list);
+    return wrap;
   }
 
   function renderSetup() {
@@ -384,76 +425,47 @@
     poseField.append(preview, edit);
 
     const effects = element('fieldset', 'effect-fields');
-    effects.append(element('legend', '', '効果（相手には秘密）'));
-    const weakness = select('design-weakness', '弱点',
-      Object.fromEntries(standardIds.map(id => [id, standardHands[id].name])), draft.effect.weakness, value => {
-        draft.effect.weakness = value;
-        render();
-        byId('design-weakness').focus();
+    effects.append(element('legend', '', '効果（相手には秘密）'),
+      element('p', 'field-hint', '1つ以上の手に負け、勝ちの数は負けの数以下にします。'));
+    for (const id of standardIds) {
+      const row = select(`design-table-${id}`, `${standardHands[id].name}に`, outcomes, draft.effect.table[id], value => {
+        draft.effect.table[id] = value;
       });
-    effects.append(weakness, element('p', 'field-hint', '弱点の手には必ず負けます。'));
-    for (const target of targets) {
-      const fixed = target === draft.effect.weakness;
-      const row = select(`design-table-${target}`, `${targetLabel(target, player)}に`, outcomes,
-        fixed ? 'lose' : draft.effect.table[target], value => { draft.effect.table[target] = value; });
       row.classList.add('effect-row');
-      row.querySelector('select').disabled = fixed;
       effects.append(row);
     }
+    const as = select('design-as', `${targetLabel('rival', player)}に`,
+      Object.fromEntries(standardIds.map(id => [id, `${standardHands[id].name}として勝負`])), draft.effect.as, value => {
+        draft.effect.as = value;
+      });
+    as.classList.add('effect-row');
+    effects.append(as, element('p', 'field-hint', '独自手どうしは、お互いが選んだグー・チョキ・パーとして勝負します。'));
 
-    const rules = element('fieldset', 'rule-fields');
-    rules.append(element('legend', '', `条件（${draft.effect.rules.length}/${ruleLimit}）`),
-      element('p', 'field-hint', '当てはまると、上の表の代わりにこの結果になります。上が優先です。'));
-    draft.effect.rules.forEach((rule, index) => {
-      const card = element('div', 'rule-card');
-      const head = element('div', 'rule-card-head');
-      head.append(element('strong', '', `条件${index + 1}`), button('text-button', '削除', () => {
-        draft.effect.rules.splice(index, 1);
-        render();
-        byId('add-rule').focus();
-      }));
-      card.append(head);
-      const number = element('input', 'round-number');
-      number.type = 'number';
-      number.min = 1;
-      number.max = roundLimit;
-      number.value = rule.roundNumber;
-      number.hidden = rule.round === 'any';
-      number.setAttribute('aria-label', `条件${index + 1}の回数`);
-      number.addEventListener('input', () => { rule.roundNumber = Number(number.value); });
-      for (const [key, { label, options }] of Object.entries(conditions)) {
-        const choices = key === 'against' ? { ...options, rival: targetLabel('rival', player) } : options;
-        const field = select(`rule-${index}-${key}`, label, choices, rule[key], value => {
-          rule[key] = value;
-          if (key === 'round') number.hidden = value === 'any';
-        });
-        if (key === 'round') field.append(number);
-        card.append(field);
-      }
-      const result = select(`rule-${index}-result`, 'このときの結果', outcomes, rule.result, value => { rule.result = value; });
-      result.classList.add('rule-result');
-      card.append(result);
-      rules.append(card);
-    });
-    const add = button('button secondary', '＋ 条件を追加', () => {
-      draft.effect.rules.push({ ...blankRule });
-      render();
-      byId(`rule-${draft.effect.rules.length - 1}-against`).focus();
-    });
-    add.id = 'add-rule';
-    add.disabled = draft.effect.rules.length >= ruleLimit;
-    rules.append(add);
-
-    const hint = element('p', 'field-hint', '独自手どうしの勝負は、片方が勝ち・もう片方が負けのときだけ決着します。');
     const note = element('p', 'form-message', match.formMessage);
     note.id = 'design-message';
     note.tabIndex = -1;
-    note.dataset.error = 'true';
+    note.dataset.error = String(match.formError);
     note.setAttribute('role', 'status');
     note.hidden = !match.formMessage;
     const submit = element('button', 'button primary design-submit', 'これで決定');
     submit.type = 'submit';
-    form.append(label, name, poseField, effects, rules, hint, note, submit);
+    const save = button('button secondary', '保存する', () => {
+      try {
+        saveDesign({ ...makeHand(draft), effect: makeEffect(draft.effect) });
+        match.formMessage = `「${draft.name.trim()}」を保存しました。`;
+        match.formError = false;
+      } catch (error) {
+        match.formMessage = error.message;
+        match.formError = true;
+      }
+      render();
+      byId('design-message').focus();
+    });
+    save.id = 'save-design';
+    const actions = element('div', 'design-actions');
+    actions.append(save, submit);
+    form.append(label, name, poseField, effects, note, actions);
+    if (library.length) stage.append(libraryList(draft));
     stage.append(form);
   }
 
@@ -490,10 +502,12 @@
     const turnHelp = element('p', 'turn-help');
     turnHelp.id = 'turn-help';
 
+    const left = customLimit - customUses(match.history, player);
     function updateChoice() {
       for (const [id, node] of cardButtons) node.setAttribute('aria-pressed', String(match.selected === id));
       submit.disabled = !match.selected;
-      turnHelp.textContent = match.selected ? `「${hand(match.selected).name}」を出します。` : '出す手を選んでください。相手の独自手も出せます。';
+      turnHelp.textContent = (match.selected ? `「${hand(match.selected).name}」を出します。` : '出す手を選んでください。')
+        + (left > 0 ? `独自手は相手のものも合わせて、あと${left}回出せます。` : '独自手はもう出せません。');
     }
 
     for (const id of handIds) {
@@ -501,6 +515,7 @@
         match.selected = id;
         updateChoice();
       });
+      node.disabled = !canPlay(match.history, player, id);
       cardFace(node, id);
       cardButtons.push([id, node]);
       deck.append(node);
@@ -518,20 +533,26 @@
     updateChoice();
   }
 
-  function explanation({ hands, winner, points }) {
+  function explanation({ hands, winner }) {
     const [a, b] = hands;
     if (a === b) return '同じ手なので、あいこです。';
     if (ownerOf(a) < 0 && ownerOf(b) < 0) {
       return `${standardHands[hands[winner]].name}が${standardHands[hands[1 - winner]].name}に勝ちました。`;
     }
-    if (winner === null) return 'あいこでした。';
-    return points === 2 ? '独自手の効果で大勝ち。2点入ります。' : '独自手の効果で決着しました。';
+    return winner === null ? '独自手の効果で、あいこになりました。' : '独自手の効果で決着しました。';
   }
 
   function renderReveal(result) {
     const players = names();
-    const title = result.winner === null ? 'あいこ' : `${players[result.winner]}の${match.over ? '勝利' : '勝ち'}`;
-    stageHeading(title, explanation(result));
+    const roundText = result.winner === null ? 'あいこ' : `${players[result.winner]}の勝ち`;
+    if (match.over) {
+      const wins = winsOf(match.history);
+      const final = wins[0] === wins[1] ? null : wins[0] > wins[1] ? 0 : 1;
+      stageHeading(final === null ? '引き分け' : `${players[final]}の勝利`,
+        `第${roundLimit}回は${roundText}。${players[0]} ${wins[0]}勝、${players[1]} ${wins[1]}勝でした。`);
+    } else {
+      stageHeading(roundText, explanation(result));
+    }
 
     const faceoff = element('div', 'faceoff');
     result.hands.forEach((id, player) => {
@@ -699,9 +720,10 @@
       side.classList.toggle('active', ['select', 'setup'].includes(match.phase) && player === match.turn);
       const points = element('div', 'score-points');
       points.setAttribute('role', 'img');
-      points.setAttribute('aria-label', `${match.scores[player]}点`);
-      for (let i = 0; i < winScore; i += 1) {
-        const point = element('span', i < match.scores[player] ? 'point filled' : 'point');
+      const wins = winsOf(match.history)[player];
+      points.setAttribute('aria-label', `${wins}勝`);
+      for (let i = 0; i < roundLimit; i += 1) {
+        const point = element('span', i < wins ? 'point filled' : 'point');
         point.setAttribute('aria-hidden', 'true');
         points.append(point);
       }
@@ -723,7 +745,7 @@
     for (let index = match.history.length - 1; index >= 0; index -= 1) {
       const result = match.history[index];
       const row = element('li');
-      const outcome = result.winner === null ? 'あいこ' : `${players[result.winner]}の勝ち${result.points === 2 ? '（2点）' : ''}`;
+      const outcome = result.winner === null ? 'あいこ' : `${players[result.winner]}の勝ち`;
       row.append(element('span', 'history-round', `第${index + 1}回`), element('strong', '', outcome),
         element('span', 'history-played', result.hands.map(id => hand(id).name).join(' 対 ')));
       history.append(row);
@@ -757,7 +779,7 @@
     const online = match.mode === 'online';
     const lobby = online && match.player === undefined;
     byId('round-count').textContent = lobby ? 'オンライン対戦'
-      : ['setup', 'unveil'].includes(match.phase) || (match.phase === 'pass' && !match.hands[1]) ? '準備中' : `第${match.round}回`;
+      : ['setup', 'unveil'].includes(match.phase) || (match.phase === 'pass' && !match.hands[1]) ? '準備中' : `第${match.round}回 / 全${roundLimit}回`;
     byId('restart').textContent = online ? '部屋を出る' : '試合をやり直す';
     byId('restart').disabled = online ? !session && match.phase === 'lobby' : !progress();
     byId('scoreboard').hidden = lobby;

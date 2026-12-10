@@ -12,23 +12,11 @@
   // custom0 belongs to player 1 (or the online host), custom1 to player 2.
   const customIds = ['custom0', 'custom1'];
   const handIds = [...standardIds, ...customIds];
-  const outcomes = { win: '勝ち', lose: '負け', draw: 'あいこ', win2: '大勝ち（2点）', lose2: '大負け（2点）' };
-  const outcomeSign = { win: 1, win2: 1, draw: 0, lose: -1, lose2: -1 };
-  // What a custom hand's effect is declared against; rival is the opponent's custom hand.
-  const targets = [...standardIds, 'rival'];
-  const winScore = 4;
-  const ruleLimit = 4;
-  const roundLimit = 30;
-
-  // Conditions of a special rule. Every condition set to "any" always matches.
-  const conditions = {
-    against: { label: '相手の手', options: { any: '指定なし', rock: 'グー', scissors: 'チョキ', paper: 'パー', rival: '相手の独自手' } },
-    player: { label: '出した人', options: { any: '指定なし', owner: '作った人', rival: '借りた人' } },
-    round: { label: '回', options: { any: '指定なし', from: '第n回以降', until: '第n回まで' } },
-    standing: { label: '得点', options: { any: '指定なし', ahead: 'リード中', behind: '負け中', tied: '同点' } },
-    uses: { label: '登場', options: { any: '指定なし', first: '初登場', again: '2回目以降の登場' } },
-    repeat: { label: '連続', options: { any: '指定なし', same: '2回連続で出した' } },
-  };
+  const outcomes = { win: '勝ち', lose: '負け', draw: 'あいこ' };
+  const outcomeSign = { win: 1, draw: 0, lose: -1 };
+  const roundLimit = 4;
+  // How many times each player may play a custom hand (their own or the rival's) in one match.
+  const customLimit = 2;
 
   // Finger masks (thumb → little finger) for the CPU's custom hands.
   const cpuDesigns = [
@@ -73,102 +61,67 @@
     if (rival && similarPose(hand.pose, rival.pose)) throw new Error('相手の独自手と見分けがつかない形です。指の形を変えてください。');
   }
 
-  function makeRule(input) {
-    const rule = {};
-    for (const [key, { options }] of Object.entries(conditions)) {
-      if (!Object.hasOwn(options, input?.[key])) throw new Error('条件を選び直してください。');
-      rule[key] = input[key];
-    }
-    rule.roundNumber = rule.round === 'any' ? 1 : Number(input.roundNumber);
-    if (!Number.isInteger(rule.roundNumber) || rule.roundNumber < 1 || rule.roundNumber > roundLimit) {
-      throw new Error(`条件の回数は1〜${roundLimit}で指定してください。`);
-    }
-    if (!Object.hasOwn(outcomes, input.result)) throw new Error('条件の結果を選んでください。');
-    rule.result = input.result;
-    return rule;
-  }
-
+  // A custom hand loses to at least one standard hand and never wins more often than it loses.
   function makeEffect(input) {
-    if (!standardIds.includes(input?.weakness)) throw new Error('弱点をグー・チョキ・パーから選んでください。');
     const table = {};
-    for (const target of targets) {
-      const value = target === input.weakness ? 'lose' : input.table?.[target];
-      if (!Object.hasOwn(outcomes, value)) throw new Error('すべての相手について結果を選んでください。');
-      table[target] = value;
+    for (const id of standardIds) {
+      if (!Object.hasOwn(outcomes, input?.table?.[id])) throw new Error('グー・チョキ・パーそれぞれの結果を選んでください。');
+      table[id] = input.table[id];
     }
-    const rules = Array.isArray(input.rules) ? input.rules : [];
-    if (rules.length > ruleLimit) throw new Error(`条件は${ruleLimit}つまでです。`);
-    return { weakness: input.weakness, table, rules: rules.map(makeRule) };
+    const count = result => standardIds.filter(id => table[id] === result).length;
+    if (count('lose') === 0) throw new Error('グー・チョキ・パーのどれか1つには負けるようにしてください。');
+    if (count('win') > count('lose')) throw new Error('勝ちの数は負けの数以下にしてください。');
+    if (!standardIds.includes(input.as)) throw new Error('独自手どうしのときの扱いを選んでください。');
+    return { table, as: input.as };
   }
 
   function ownerOf(id) {
     return customIds.indexOf(id);
   }
 
-  function score(outcome) {
-    return outcome === 'win2' || outcome === 'lose2' ? 2 : 1;
+  function customUses(history, side) {
+    return history.filter(({ hands }) => ownerOf(hands[side]) >= 0).length;
   }
 
-  // The public state before a round: its number, the scores, and earlier results.
-  function contextOf(history) {
-    const scores = [0, 0];
-    for (const { winner, points } of history) if (winner !== null) scores[winner] += points;
-    return { round: history.length + 1, scores, history };
+  function canPlay(history, side, id) {
+    return ownerOf(id) < 0 || customUses(history, side) < customLimit;
   }
 
-  function ruleMatches(rule, { against, side, owner, id, context }) {
-    const lead = context.scores[side] - context.scores[1 - side];
-    const uses = context.history.filter(({ hands }) => hands.includes(id)).length;
-    const previous = context.history.at(-1);
-    return (rule.against === 'any' || rule.against === against)
-      && (rule.player === 'any' || (rule.player === 'owner') === (side === owner))
-      && (rule.round === 'any' || (rule.round === 'from' ? context.round >= rule.roundNumber : context.round <= rule.roundNumber))
-      && (rule.standing === 'any' || rule.standing === (lead > 0 ? 'ahead' : lead < 0 ? 'behind' : 'tied'))
-      && (rule.uses === 'any' || (rule.uses === 'first') === (uses === 0))
-      && (rule.repeat === 'any' || previous?.hands[side] === id);
-  }
-
-  // The outcome the owner declares for their custom hand in this matchup, or null when it is not in play.
-  function claimFor(owner, effect, hands, context) {
-    const id = customIds[owner];
-    const side = hands.indexOf(id);
+  // What the owner declares for their custom hand in this matchup, or null when it is not in play:
+  // an outcome against a standard hand, or the standard hand it counts as against the other custom hand.
+  function claimFor(owner, effect, hands) {
+    const side = hands.indexOf(customIds[owner]);
     if (side < 0 || hands[0] === hands[1]) return null;
     const other = hands[1 - side];
-    const against = ownerOf(other) >= 0 ? 'rival' : other;
-    if (against === effect.weakness) return 'lose';
-    const rule = effect.rules.find(item => ruleMatches(item, { against, side, owner, id, context }));
-    return rule ? rule.result : effect.table[against];
+    return ownerOf(other) >= 0 ? effect.as : effect.table[other];
   }
 
-  function claimNeeded(owner, hands) {
-    return hands[0] !== hands[1] && hands.includes(customIds[owner]);
+  function claimValid(owner, hands, claim) {
+    if (hands[0] === hands[1] || !hands.includes(customIds[owner])) return claim === null;
+    return hands.every(id => ownerOf(id) >= 0) ? standardIds.includes(claim) : Object.hasOwn(outcomes, claim);
   }
 
-  // Returns the winning player (0 or 1, or null for a draw) and how many wins they earn.
+  // Returns the winning player (0 or 1), or null for a draw.
   function resolve(hands, claims) {
     const [a, b] = hands;
-    const draw = { winner: null, points: 0 };
-    if (a === b) return draw;
+    if (a === b) return { winner: null };
     const [ownerA, ownerB] = [ownerOf(a), ownerOf(b)];
-    if (ownerA < 0 && ownerB < 0) return { winner: beats[a] === b ? 0 : 1, points: 1 };
-    if (ownerA >= 0 && ownerB >= 0) {
-      // Two custom hands only decide a winner when both effects agree.
-      const [claimA, claimB] = [claims[ownerA], claims[ownerB]];
-      const points = Math.max(score(claimA), score(claimB));
-      if (outcomeSign[claimA] > 0 && outcomeSign[claimB] < 0) return { winner: 0, points };
-      if (outcomeSign[claimA] < 0 && outcomeSign[claimB] > 0) return { winner: 1, points };
-      return draw;
-    }
+    // Custom hands stand in for the standard hand their owner declared.
+    const [asA, asB] = [ownerA < 0 ? a : claims[ownerA], ownerB < 0 ? b : claims[ownerB]];
+    if (ownerA >= 0 && ownerB >= 0) return { winner: asA === asB ? null : beats[asA] === asB ? 0 : 1 };
+    if (ownerA < 0 && ownerB < 0) return { winner: beats[a] === b ? 0 : 1 };
     const side = ownerA >= 0 ? 0 : 1;
-    const claim = claims[Math.max(ownerA, ownerB)];
-    if (outcomeSign[claim] === 0) return draw;
-    return { winner: outcomeSign[claim] > 0 ? side : 1 - side, points: score(claim) };
+    const sign = outcomeSign[side === 0 ? asA : asB];
+    return { winner: sign === 0 ? null : sign > 0 ? side : 1 - side };
   }
 
-  function judge(hands, effects, history) {
-    const context = contextOf(history);
-    const claims = [0, 1].map(owner => claimFor(owner, effects[owner], hands, context));
+  function judge(hands, effects) {
+    const claims = [0, 1].map(owner => claimFor(owner, effects[owner], hands));
     return { hands, claims, ...resolve(hands, claims) };
+  }
+
+  function winsOf(history) {
+    return [0, 1].map(side => history.filter(({ winner }) => winner === side).length);
   }
 
   function cpuDesign(rival, random = Math.random) {
@@ -181,32 +134,24 @@
       }
     });
     const pick = list => list[Math.floor(random() * list.length)];
-    const results = ['win', 'win', 'lose', 'draw', 'win2', 'lose2'];
-    const table = Object.fromEntries(targets.map(target => [target, pick(results)]));
-    const rules = Array.from({ length: Math.floor(random() * 3) }, () => {
-      const rule = Object.fromEntries(Object.entries(conditions).map(([key, { options }]) => [key, random() < 0.6 ? 'any' : pick(Object.keys(options))]));
-      return { ...rule, roundNumber: 2 + Math.floor(random() * 4), result: pick(results) };
-    });
-    return { hand: { ...pick(options) }, effect: makeEffect({ weakness: pick(standardIds), table, rules }) };
-  }
-
-  function cpuMove(random = Math.random) {
-    return handIds[Math.floor(random() * handIds.length)];
-  }
-
-  function describeRule(rule) {
-    const parts = [];
-    for (const [key, { options }] of Object.entries(conditions)) {
-      if (rule[key] === 'any') continue;
-      const text = options[rule[key]].replace('n', rule.roundNumber);
-      parts.push(key === 'against' ? `${text}に` : key === 'player' ? `${text}が出した` : key === 'standing' ? `出した人が${text}` : text);
+    for (;;) {
+      const table = Object.fromEntries(standardIds.map(id => [id, pick(Object.keys(outcomes))]));
+      try {
+        return { hand: { ...pick(options) }, effect: makeEffect({ table, as: pick(standardIds) }) };
+      } catch {
+        // Draw again until the effect is allowed.
+      }
     }
-    return `${parts.length ? parts.join('、') : 'いつでも'} → ${outcomes[rule.result]}`;
+  }
+
+  function cpuMove(history, random = Math.random) {
+    const options = handIds.filter(id => canPlay(history, 1, id));
+    return options[Math.floor(random() * options.length)];
   }
 
   globalThis.TefudaRules = {
-    beats, standardIds, standardHands, customIds, handIds, outcomes, outcomeSign, targets, winScore, ruleLimit, roundLimit,
-    conditions, cpuDesigns, makeHand, checkDistinct, makeEffect, ownerOf, contextOf, claimFor, claimNeeded, resolve, judge,
-    cpuDesign, cpuMove, describeRule,
+    beats, standardIds, standardHands, customIds, handIds, outcomes, outcomeSign, roundLimit, customLimit, cpuDesigns,
+    makeHand, checkDistinct, makeEffect, ownerOf, customUses, canPlay, claimFor, claimValid, resolve, judge, winsOf,
+    cpuDesign, cpuMove,
   };
 })();
