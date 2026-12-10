@@ -73,11 +73,11 @@
   function hand(id) {
     const owner = ownerOf(id);
     if (owner < 0) return { ...standardHands[id], tone: id, owner: '基本の手' };
-    return { ...match.hands[owner], tone: 'custom', owner: `${names()[owner]}のオリジナル` };
+    return { ...match.hands[owner], tone: 'custom', owner: `${names()[owner]}の独自手` };
   }
 
   function targetLabel(target, owner) {
-    return target === 'rival' ? `${names()[1 - owner]}のオリジナル` : standardHands[target].name;
+    return target === 'rival' ? `${names()[1 - owner]}の独自手` : standardHands[target].name;
   }
 
   function start(mode, player, game = 1) {
@@ -346,7 +346,7 @@
     const local = match.mode === 'local';
     const player = match.turn;
     const draft = match.draft;
-    stageHeading(local ? `${names()[player]}のオリジナル` : 'オリジナルをつくる',
+    stageHeading(local ? `${names()[player]}の独自手` : '独自手をつくる',
       local ? '相手に画面を見せずに、形と効果を決めてください。'
         : '形と名前は相手に見えます。効果は秘密です。');
 
@@ -444,7 +444,7 @@
     add.disabled = draft.effect.rules.length >= ruleLimit;
     rules.append(add);
 
-    const hint = element('p', 'field-hint', 'オリジナルどうしの勝負は、片方が勝ち・もう片方が負けのときだけ決着します。');
+    const hint = element('p', 'field-hint', '独自手どうしの勝負は、片方が勝ち・もう片方が負けのときだけ決着します。');
     const note = element('p', 'form-message', match.formMessage);
     note.id = 'design-message';
     note.tabIndex = -1;
@@ -464,7 +464,7 @@
   }
 
   function renderUnveil() {
-    stageHeading('オリジナル公開', 'お互いの形が公開されました。効果は勝敗から推理しましょう。');
+    stageHeading('独自手の公開', 'お互いの形が公開されました。効果は勝敗から推理しましょう。');
     const faceoff = element('div', 'faceoff');
     for (const id of customIds) {
       const face = element('div', 'hand-card custom');
@@ -493,7 +493,7 @@
     function updateChoice() {
       for (const [id, node] of cardButtons) node.setAttribute('aria-pressed', String(match.selected === id));
       submit.disabled = !match.selected;
-      turnHelp.textContent = match.selected ? `「${hand(match.selected).name}」を出します。` : '出す手を選んでください。相手のオリジナルも出せます。';
+      turnHelp.textContent = match.selected ? `「${hand(match.selected).name}」を出します。` : '出す手を選んでください。相手の独自手も出せます。';
     }
 
     for (const id of handIds) {
@@ -525,7 +525,7 @@
       return `${standardHands[hands[winner]].name}が${standardHands[hands[1 - winner]].name}に勝ちました。`;
     }
     if (winner === null) return 'あいこでした。';
-    return points === 2 ? 'オリジナルの効果で大勝ち。2点入ります。' : 'オリジナルの効果で決着しました。';
+    return points === 2 ? '独自手の効果で大勝ち。2点入ります。' : '独自手の効果で決着しました。';
   }
 
   function renderReveal(result) {
@@ -684,7 +684,7 @@
       arrow.setAttribute('aria-hidden', 'true');
       cycle.append(badge, arrow);
     }
-    cycle.append(element('span', 'type-badge custom', '＋ オリジナル×2'));
+    cycle.append(element('span', 'type-badge custom', '＋ 独自手×2'));
   }
 
   function renderScores() {
@@ -734,7 +734,7 @@
     const notebook = byId('notebook');
     notebook.replaceChildren();
     if (!match.hands.every(Boolean)) {
-      notebook.append(element('p', 'notebook-empty', 'お互いのオリジナルが決まると、ここに効果と結果が記録されます。'));
+      notebook.append(element('p', 'notebook-empty', 'お互いの独自手が決まると、ここに効果と結果が記録されます。'));
       return;
     }
     customIds.forEach((id, owner) => {

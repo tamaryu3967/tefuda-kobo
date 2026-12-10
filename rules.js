@@ -22,7 +22,7 @@
 
   // Conditions of a special rule. Every condition set to "any" always matches.
   const conditions = {
-    against: { label: '相手の手', options: { any: '指定なし', rock: 'グー', scissors: 'チョキ', paper: 'パー', rival: '相手のオリジナル' } },
+    against: { label: '相手の手', options: { any: '指定なし', rock: 'グー', scissors: 'チョキ', paper: 'パー', rival: '相手の独自手' } },
     player: { label: '出した人', options: { any: '指定なし', owner: '作った人', rival: '借りた人' } },
     round: { label: '回', options: { any: '指定なし', from: '第n回以降', until: '第n回まで' } },
     standing: { label: '得点', options: { any: '指定なし', ahead: 'リード中', behind: '負け中', tied: '同点' } },
@@ -69,8 +69,8 @@
         throw new Error(`${standardHands[id].name}と見分けがつかない形です。指の形を変えてください。`);
       }
     }
-    if (rival && sameName(hand.name, rival.name)) throw new Error('相手のオリジナルとは別の名前をつけてください。');
-    if (rival && similarPose(hand.pose, rival.pose)) throw new Error('相手のオリジナルと見分けがつかない形です。指の形を変えてください。');
+    if (rival && sameName(hand.name, rival.name)) throw new Error('相手の独自手とは別の名前をつけてください。');
+    if (rival && similarPose(hand.pose, rival.pose)) throw new Error('相手の独自手と見分けがつかない形です。指の形を変えてください。');
   }
 
   function makeRule(input) {
